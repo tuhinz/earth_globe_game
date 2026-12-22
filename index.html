@@ -1,0 +1,3546 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Day &amp; Night Interactive 3D Globe — Time Zone Detective</title>
+  <style>
+    /* ========================================================================
+       1. BASE LAYOUT & 3-LAYER FULL-VIEWPORT CANVAS STAGE
+       ======================================================================== */
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #04091a;
+      color: #f8fafc;
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    }
+
+    .canvas-layer {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    #space-canvas   { z-index: 1; pointer-events: none; }
+    #globe-canvas   { z-index: 2; pointer-events: none; }
+    #overlay-canvas { z-index: 3; pointer-events: auto; cursor: grab; touch-action: none; }
+    #overlay-canvas:active { cursor: grabbing; }
+
+    /* ========================================================================
+       2. COSMIC GLASSMORPHISM HUD & BUTTONS
+       ======================================================================== */
+    .hud-glass {
+      background: rgba(10, 18, 38, 0.80);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1.5px solid rgba(148, 163, 184, 0.28);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48);
+      border-radius: 16px;
+    }
+
+    .btn {
+      appearance: none;
+      border: 1.5px solid rgba(148, 163, 184, 0.28);
+      background: rgba(30, 41, 59, 0.86);
+      color: #f8fafc;
+      font-weight: 700;
+      font-size: 12px;
+      padding: 6px 10px;
+      border-radius: 12px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+      white-space: nowrap;
+    }
+    .btn:hover {
+      background: rgba(51, 65, 85, 0.96);
+      border-color: rgba(186, 230, 253, 0.58);
+    }
+    .btn:active { transform: scale(0.95); }
+
+    .btn.active {
+      background: linear-gradient(135deg, #0284c7, #2563eb);
+      border-color: #7dd3fc;
+      color: #ffffff;
+      box-shadow: 0 0 14px rgba(56, 189, 248, 0.45);
+    }
+
+    .btn-reset {
+      background: linear-gradient(135deg, #f59e0b, #ea580c);
+      border-color: #fde68a;
+      color: #fffbeb;
+      font-weight: 800;
+      box-shadow: 0 4px 14px rgba(234, 88, 12, 0.45);
+    }
+    .btn-reset:hover { background: linear-gradient(135deg, #fbbf24, #f97316); }
+
+    .btn-star {
+      background: rgba(30, 41, 59, 0.84);
+      border-color: rgba(250, 204, 21, 0.44);
+      color: #fef9c3;
+      font-size: 12px;
+      padding: 6px 9px;
+    }
+    .btn-star:hover {
+      background: rgba(234, 179, 8, 0.25);
+      border-color: #fde047;
+    }
+
+    .btn-detective {
+      background: linear-gradient(135deg, #eab308, #d97706);
+      border-color: #fef08a;
+      color: #1c1917;
+      font-weight: 900;
+      box-shadow: 0 4px 16px rgba(234, 179, 8, 0.45);
+    }
+    .btn-detective:hover { background: linear-gradient(135deg, #facc15, #f59e0b); }
+    .btn-detective.active {
+      background: linear-gradient(135deg, #fde047, #f59e0b);
+      color: #1c1917;
+      box-shadow: 0 0 18px rgba(250, 204, 21, 0.72);
+    }
+
+    /* TOP HEADER BAR */
+    .top-bar {
+      position: fixed;
+      top: 10px;
+      left: 10px;
+      right: 10px;
+      z-index: 20;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      pointer-events: none;
+    }
+    .top-bar > * { pointer-events: auto; }
+
+    .brand-panel {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 6px 11px;
+    }
+    .brand-title {
+      margin: 0;
+      font-size: 14.5px;
+      font-weight: 900;
+      letter-spacing: 0.2px;
+      background: linear-gradient(90deg, #fde047, #7dd3fc);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .brand-sub {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 2px;
+      font-size: 11px;
+      font-weight: 700;
+      color: #cbd5e1;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 800;
+    }
+    .pill-utc { background: rgba(14, 165, 233, 0.24); color: #7dd3fc; border: 1px solid rgba(125, 211, 252, 0.35); }
+    .pill-season { background: rgba(250, 204, 21, 0.2); color: #fef08a; border: 1px solid rgba(253, 224, 71, 0.35); }
+    .pill-moon {
+      background: rgba(30, 41, 59, 0.88);
+      color: #e2e8f0;
+      border: 1.5px solid rgba(148, 163, 184, 0.42);
+      cursor: pointer;
+      padding: 4px 10px 4px 6px;
+      gap: 6px;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .pill-moon:hover { background: rgba(51, 65, 85, 0.96); border-color: #bae6fd; }
+
+    .date-stepper {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      border-radius: 999px;
+      padding: 1px 4px;
+    }
+    .btn-mini {
+      appearance: none;
+      background: rgba(51, 65, 85, 0.88);
+      color: #e2e8f0;
+      border: none;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 800;
+      padding: 2px 6px;
+      cursor: pointer;
+    }
+    .btn-mini:hover { background: #0284c7; color: #fff; }
+
+    .featured-cities {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 8px;
+    }
+
+    /* RIGHT FLOATING TOOLBAR */
+    .right-toolbar {
+      position: fixed;
+      right: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      z-index: 20;
+      padding: 7px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .right-toolbar .btn {
+      padding: 6px 9px;
+      font-size: 11.5px;
+      justify-content: flex-start;
+    }
+    .toolbar-divider {
+      height: 1px;
+      background: rgba(148, 163, 184, 0.25);
+      margin: 2px 0;
+    }
+
+    /* FLOATING STATUS BANNERS */
+    .status-banner {
+      position: fixed;
+      top: 72px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 18;
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 800;
+      pointer-events: none;
+      text-align: center;
+      max-width: 90vw;
+    }
+    .sun-behind-pill {
+      background: rgba(234, 179, 8, 0.24);
+      border: 1.5px solid rgba(253, 224, 71, 0.65);
+      color: #fef08a;
+    }
+    .orbit-scale-pill {
+      background: rgba(14, 165, 233, 0.24);
+      border: 1.5px solid rgba(125, 211, 252, 0.65);
+      color: #e0f2fe;
+    }
+    .toast-pill {
+      top: 110px;
+      background: rgba(16, 185, 129, 0.28);
+      border: 1.5px solid rgba(52, 211, 153, 0.75);
+      color: #d1fae5;
+    }
+    .hidden { display: none !important; }
+
+    /* MINI ORBIT TRACKER WIDGET (BOTTOM-LEFT) */
+    .mini-orbit-widget {
+      position: fixed;
+      left: 12px;
+      bottom: 182px;
+      z-index: 19;
+      padding: 7px 9px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      transition: transform 0.15s ease, border-color 0.15s ease;
+    }
+    .mini-orbit-widget:hover {
+      transform: scale(1.04);
+      border-color: rgba(253, 224, 71, 0.68);
+    }
+    .mini-orbit-title { font-size: 10.5px; font-weight: 800; color: #fef08a; }
+    .mini-orbit-sub { font-size: 9.5px; font-weight: 700; color: #94a3b8; }
+
+    /* SCALE RULER (BOTTOM-LEFT) */
+    .scale-ruler {
+      position: fixed;
+      left: 12px;
+      bottom: 126px;
+      z-index: 18;
+      padding: 6px 10px;
+      pointer-events: none;
+    }
+    .ruler-label {
+      font-size: 11px;
+      font-weight: 800;
+      color: #bae6fd;
+      margin-bottom: 4px;
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .ruler-bar {
+      height: 6px;
+      width: 90px;
+      border-left: 2px solid #7dd3fc;
+      border-right: 2px solid #7dd3fc;
+      border-bottom: 2px solid #7dd3fc;
+      border-radius: 0 0 2px 2px;
+    }
+
+    /* CITY / DISCOVERY CARD (FLOATING LEFT) */
+    .info-card {
+      position: fixed;
+      left: 12px;
+      top: 76px;
+      width: 296px;
+      max-width: calc(100vw - 24px);
+      max-height: calc(100vh - 220px);
+      overflow-y: auto;
+      z-index: 25;
+      padding: 13px;
+    }
+    .card-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .card-title { margin: 0; font-size: 15.5px; font-weight: 900; color: #ffffff; }
+    .card-sub { font-size: 11.5px; color: #94a3b8; font-weight: 700; margin-top: 2px; }
+    .btn-close {
+      background: rgba(51, 65, 85, 0.85);
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      color: #e2e8f0;
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      cursor: pointer;
+      font-weight: 900;
+      flex-shrink: 0;
+    }
+
+    .clock-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin: 10px 0;
+      padding: 8px;
+      background: rgba(15, 23, 42, 0.68);
+      border-radius: 14px;
+      border: 1px solid rgba(148, 163, 184, 0.22);
+    }
+    .digital-time { font-size: 21px; font-weight: 900; color: #fde047; line-height: 1.1; }
+    .phase-badge {
+      display: inline-block;
+      margin-top: 4px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 800;
+      background: rgba(56, 189, 248, 0.22);
+      color: #bae6fd;
+    }
+    .activity-box {
+      font-size: 12px;
+      font-weight: 700;
+      color: #e2e8f0;
+      background: rgba(30, 41, 59, 0.68);
+      border-radius: 11px;
+      padding: 8px 10px;
+      margin-bottom: 8px;
+      line-height: 1.35;
+    }
+    .fact-box { font-size: 11.8px; color: #cbd5e1; line-height: 1.4; margin-bottom: 10px; }
+    .card-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+    .compare-box {
+      margin-top: 10px;
+      padding: 9px;
+      border-radius: 12px;
+      background: rgba(37, 99, 235, 0.2);
+      border: 1.5px solid rgba(96, 165, 250, 0.45);
+      font-size: 12px;
+      line-height: 1.45;
+    }
+
+    /* FACTS MODAL */
+    .facts-card {
+      position: fixed;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      width: 360px;
+      max-width: calc(100vw - 24px);
+      z-index: 35;
+      padding: 16px;
+    }
+
+    /* BOTTOM DOCK */
+    .bottom-dock {
+      position: fixed;
+      left: 10px;
+      right: 10px;
+      bottom: 10px;
+      z-index: 20;
+      padding: 8px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .dock-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 7px;
+    }
+    .btn-group { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+    .slider-wrap {
+      flex: 1 1 180px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 145px;
+    }
+    .slider-labels {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10.5px;
+      font-weight: 800;
+      color: #94a3b8;
+    }
+    input[type="range"] { width: 100%; accent-color: #38bdf8; cursor: pointer; height: 6px; }
+
+    /* ========================================================================
+       3. TIME ZONE DETECTIVE GAME CARD & BADGES MODAL
+       ======================================================================== */
+    .detective-card {
+      position: fixed;
+      left: 12px;
+      top: 76px;
+      width: 312px;
+      max-width: calc(100vw - 24px);
+      max-height: calc(100vh - 216px);
+      overflow-y: auto;
+      z-index: 26;
+      padding: 11px 13px;
+      border: 2px solid rgba(250, 204, 21, 0.58);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.58), 0 0 18px rgba(234, 179, 8, 0.2);
+    }
+    .detective-card.minimized .det-body { display: none; }
+    .det-header { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .det-rank-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-top: 6px;
+      padding: 5px 8px;
+      background: rgba(234, 179, 8, 0.14);
+      border: 1px solid rgba(250, 204, 21, 0.35);
+      border-radius: 10px;
+      font-size: 11px;
+      font-weight: 800;
+      color: #fef08a;
+    }
+    .det-nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 5px;
+      margin: 7px 0 5px;
+    }
+    .det-case-title { margin: 0 0 4px; font-size: 14.5px; font-weight: 900; color: #fde047; }
+    .det-mission-text { font-size: 12.5px; line-height: 1.4; color: #f1f5f9; font-weight: 600; margin-bottom: 8px; }
+    .det-checklist { display: flex; flex-direction: column; gap: 5px; margin-bottom: 8px; }
+    .det-step {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 11.8px;
+      font-weight: 700;
+      padding: 6px 8px;
+      border-radius: 10px;
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      color: #cbd5e1;
+    }
+    .det-step.done {
+      background: rgba(16, 185, 129, 0.22);
+      border-color: rgba(52, 211, 153, 0.62);
+      color: #a7f3d0;
+    }
+    .det-feedback {
+      font-size: 11.8px;
+      line-height: 1.4;
+      font-weight: 700;
+      padding: 8px 10px;
+      border-radius: 11px;
+      margin-bottom: 8px;
+    }
+    .det-feedback.hint { background: rgba(56, 189, 248, 0.16); border: 1px solid rgba(125, 211, 252, 0.45); color: #e0f2fe; }
+    .det-feedback.nudge { background: rgba(249, 115, 22, 0.18); border: 1px solid rgba(251, 146, 60, 0.5); color: #ffedd5; }
+    .det-feedback.solved { background: rgba(16, 185, 129, 0.24); border: 1.5px solid rgba(52, 211, 153, 0.72); color: #d1fae5; }
+    .det-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+
+    .btn-check {
+      background: linear-gradient(135deg, #10b981, #059669);
+      border-color: #6ee7b7;
+      color: #ffffff;
+      flex: 1;
+      font-weight: 800;
+    }
+    .btn-check:hover { background: linear-gradient(135deg, #34d399, #10b981); }
+
+    body.detective-open .info-card { left: 334px; }
+
+    @keyframes pulseGuide {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(250, 204, 21, 0.9), 0 0 14px rgba(250, 204, 21, 0.85); }
+      50% { box-shadow: 0 0 0 7px rgba(250, 204, 21, 0), 0 0 24px rgba(253, 224, 71, 1); }
+    }
+    .pulse-guide {
+      animation: pulseGuide 1.15s infinite !important;
+      border-color: #fde047 !important;
+      outline: 2px solid #fde047 !important;
+    }
+
+    .badges-modal {
+      position: fixed;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      width: 440px;
+      max-width: calc(100vw - 24px);
+      max-height: 82vh;
+      overflow-y: auto;
+      z-index: 40;
+      padding: 16px;
+      border: 2px solid rgba(250, 204, 21, 0.55);
+    }
+    .badges-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(172px, 1fr));
+      gap: 9px;
+      margin: 12px 0;
+    }
+    .badge-tile {
+      padding: 10px;
+      border-radius: 13px;
+      background: rgba(15, 23, 42, 0.72);
+      border: 1.5px solid rgba(148, 163, 184, 0.25);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      opacity: 0.55;
+      filter: grayscale(0.7);
+    }
+    .badge-tile.unlocked {
+      opacity: 1;
+      filter: none;
+      background: rgba(234, 179, 8, 0.16);
+      border-color: rgba(250, 204, 21, 0.72);
+    }
+    .badge-emoji { font-size: 24px; line-height: 1; }
+    .badge-name { font-size: 12.5px; font-weight: 900; color: #fef08a; }
+    .badge-desc { font-size: 11px; color: #cbd5e1; line-height: 1.3; }
+
+    @media (max-width: 860px) {
+      .featured-cities { order: 3; width: 100%; justify-content: center; }
+      .right-toolbar { top: auto; bottom: 160px; transform: none; flex-direction: row; flex-wrap: wrap; left: 10px; right: 10px; justify-content: center; }
+      .right-toolbar .toolbar-divider { display: none; }
+      .scale-ruler, .mini-orbit-widget { display: none; }
+      .info-card { top: 116px; width: calc(100vw - 24px); max-height: 40vh; }
+      body.detective-open .info-card { left: 12px; top: auto; bottom: 162px; max-height: 34vh; }
+      .detective-card { top: 116px; width: calc(100vw - 24px); max-height: 40vh; }
+      .btn { padding: 5px 8px; font-size: 11px; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ======================================================================
+       3-LAYER FULL-VIEWPORT CANVAS STAGE
+       ====================================================================== -->
+  <canvas id="space-canvas" class="canvas-layer"></canvas>
+  <canvas id="globe-canvas" class="canvas-layer"></canvas>
+  <canvas id="overlay-canvas" class="canvas-layer"></canvas>
+
+  <!-- ======================================================================
+       TOP HEADER BAR
+       ====================================================================== -->
+  <header class="top-bar">
+    <div class="hud-glass brand-panel">
+      <div style="font-size: 23px; line-height: 1;">🌍</div>
+      <div>
+        <h1 class="brand-title">Day &amp; Night Globe</h1>
+        <div class="brand-sub">
+          <span id="utc-pill" class="pill pill-utc">UTC 12:00</span>
+          <span class="date-stepper">
+            <button id="step-day-back" class="btn-mini" title="Step back 1 day">-1d</button>
+            <span id="date-text" style="padding: 0 3px; color: #f8fafc;">Dec 23</span>
+            <button id="step-day-fwd" class="btn-mini" title="Step forward 1 day">+1d</button>
+          </span>
+          <span id="season-pill" class="pill pill-season">❄️ Northern Winter</span>
+        </div>
+      </div>
+    </div>
+
+    <button id="moon-phase-pill" class="hud-glass pill pill-moon" title="Click to learn about the Moon's orbit and phases!">
+      <canvas id="mini-moon" width="22" height="22"></canvas>
+      <span id="moon-pill-text">🌕 Full Moon • 100%</span>
+    </button>
+
+    <div class="hud-glass featured-cities" aria-label="Featured Cities">
+      <button class="btn btn-star" data-jump="manchester">⭐ 🇬🇧 Manchester</button>
+      <button class="btn btn-star" data-jump="siliguri">⭐ 🇮🇳 Siliguri</button>
+      <button class="btn btn-star" data-jump="pune">⭐ 🇮🇳 Pune</button>
+      <button class="btn btn-star" data-jump="harrisburg">⭐ 🇺🇸 Harrisburg</button>
+    </div>
+
+    <div style="display:flex; gap:6px; align-items:center;">
+      <button id="btn-detective" class="btn btn-detective" title="Play Time Zone Detective!">🕵️ Detective ⭐ 0/30</button>
+      <button id="btn-reset" class="btn btn-reset" title="Reset everything back to the starting view">🔄 Reset</button>
+    </div>
+  </header>
+
+  <!-- FLOATING STATUS BANNERS -->
+  <div id="sun-behind-banner" class="status-banner sun-behind-pill hidden">
+    ☀️ The Sun is behind you, lighting up Earth!
+  </div>
+  <div id="orbit-scale-banner" class="status-banner orbit-scale-pill hidden">
+    ☀️ Solar Orbit View — Watch Earth's fixed 23.4° tilt &amp; Moon as it orbits the Sun!
+  </div>
+  <div id="toast-banner" class="status-banner toast-pill hidden">
+    ✨ Reset back to starting point!
+  </div>
+
+  <!-- ======================================================================
+       RIGHT FLOATING TOOLBAR
+       ====================================================================== -->
+  <aside class="hud-glass right-toolbar" aria-label="Globe Controls">
+    <button id="cam-orbit" class="btn" title="Solar Orbit View">☀️ Orbit</button>
+    <button id="cam-edge" class="btn" title="Terminator Edge View">🌗 Terminator</button>
+    <button id="cam-day" class="btn" title="Day Side View">☀️ Day</button>
+    <button id="cam-night" class="btn" title="Night Side View">🌙 Night</button>
+    <button id="cam-north" class="btn" title="North Pole Top-Down View">🧭 North Pole</button>
+    <div class="toolbar-divider"></div>
+    <button id="tog-zones" class="btn active" title="Toggle 24 Time Zones">🕐 Zones</button>
+    <button id="tog-rays" class="btn active" title="Toggle Sunlight Rays">☀️ Rays</button>
+    <button id="tog-noon" class="btn active" title="Toggle High Noon Marker">🎯 Noon</button>
+    <button id="tog-orbit" class="btn active" title="Toggle Moon Orbit Path">🌙 Orbit</button>
+    <button id="tog-clouds" class="btn active" title="Toggle Clouds">☁️ Clouds</button>
+    <div class="toolbar-divider"></div>
+    <button id="btn-compare-mode" class="btn" title="Compare 2 Cities">⚖️ Compare 2</button>
+    <button id="btn-facts" class="btn" title="Space Facts">💡 Facts</button>
+  </aside>
+
+  <!-- MINI ORBIT TRACKER WIDGET (BOTTOM-LEFT) -->
+  <div id="mini-orbit-widget" class="hud-glass mini-orbit-widget" title="Click to toggle Solar Orbit view!">
+    <div class="mini-orbit-title">☀️ Earth's Orbit</div>
+    <canvas id="mini-orbit-canvas" width="100" height="100"></canvas>
+    <div id="mini-orbit-sub" class="mini-orbit-sub">Tap for Solar Orbit</div>
+  </div>
+
+  <!-- LIVE SCALE RULER (BOTTOM-LEFT) -->
+  <div class="hud-glass scale-ruler">
+    <div class="ruler-label">
+      <span id="scale-tier-name">🌍 Earth</span>
+      <span id="scale-km-text">2,000 km</span>
+    </div>
+    <div class="ruler-bar"></div>
+  </div>
+
+  <!-- ======================================================================
+       FLOATING CITY / DISCOVERY CARD
+       ====================================================================== -->
+  <section id="info-card" class="hud-glass info-card hidden" aria-live="polite">
+    <div class="card-header">
+      <div>
+        <h2 id="card-title" class="card-title">City</h2>
+        <div id="card-sub" class="card-sub">Country • Time Zone</div>
+      </div>
+      <button id="card-close" class="btn-close" aria-label="Close">✕</button>
+    </div>
+
+    <div id="card-clock-row" class="clock-row">
+      <canvas id="analog-clock" width="76" height="76"></canvas>
+      <div>
+        <div id="card-digital" class="digital-time">12:00 PM</div>
+        <div id="card-phase" class="phase-badge">☀️ Sunny Day</div>
+      </div>
+    </div>
+
+    <div id="card-activity" class="activity-box">Kids are playing outside!</div>
+    <div id="card-fact" class="fact-box">Fun fact goes here.</div>
+
+    <div class="card-actions">
+      <button id="card-zoom-btn" class="btn active">🔍 Zoom In Here</button>
+      <button id="card-compare-btn" class="btn">⚖️ Compare 2</button>
+    </div>
+
+    <div id="card-compare-box" class="compare-box hidden"></div>
+  </section>
+
+  <!-- ======================================================================
+       SPACE FACTS MODAL
+       ====================================================================== -->
+  <section id="facts-modal" class="hud-glass facts-card hidden">
+    <div class="card-header">
+      <h2 class="card-title">💡 Cool Space Facts!</h2>
+      <button id="facts-close" class="btn-close" aria-label="Close">✕</button>
+    </div>
+    <div id="fact-text" style="margin: 12px 0; font-size: 13.5px; line-height: 1.5; color: #e2e8f0;"></div>
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <span id="fact-counter" style="font-size: 12px; color: #94a3b8; font-weight: 700;">1 / 7</span>
+      <button id="fact-next" class="btn active">Next Fact ➡️</button>
+    </div>
+  </section>
+
+  <!-- ======================================================================
+       🕵️ TIME ZONE DETECTIVE CASE CARD (STARTS CLOSED)
+       ====================================================================== -->
+  <section id="detective-card" class="hud-glass detective-card hidden" aria-live="polite">
+    <div class="det-header">
+      <div style="display:flex; align-items:center; gap:6px;">
+        <span style="font-size:17px;">🕵️</span>
+        <strong style="font-size:13.5px; color:#fef08a;">Time Zone Detective</strong>
+      </div>
+      <div style="display:flex; gap:4px; align-items:center;">
+        <button id="det-sound" class="btn" style="padding:3px 7px; font-size:12px;" title="Toggle Sound">🔊</button>
+        <button id="det-badges-btn" class="btn" style="padding:3px 7px; font-size:11px;" title="Badges">🏆 Badges</button>
+        <button id="det-min-btn" class="btn-close" title="Minimize/Expand">▾</button>
+        <button id="det-close-btn" class="btn-close" title="Close Detective Mode">✕</button>
+      </div>
+    </div>
+
+    <div class="det-body">
+      <div class="det-rank-row">
+        <span id="det-rank-text">🔎 Junior Spotter</span>
+        <span id="det-stars-text">⭐ 0 / 30</span>
+      </div>
+
+      <div class="det-nav">
+        <button id="det-prev" class="btn" style="padding:4px 8px;">◀</button>
+        <span id="det-case-counter" style="font-size:12px; font-weight:800; color:#bae6fd;">Case 1 / 10</span>
+        <div style="display:flex; gap:4px;">
+          <button id="det-next" class="btn" style="padding:4px 8px;">▶</button>
+          <button id="det-mystery" class="btn" style="padding:4px 8px;" title="Endless Mystery Case">🎲 Mystery</button>
+        </div>
+      </div>
+
+      <h3 id="det-case-title" class="det-case-title">Case 1: Wake Up, Manchester!</h3>
+      <div id="det-mission-text" class="det-mission-text">Mission text</div>
+      <div id="det-checklist" class="det-checklist"></div>
+      <div id="det-feedback" class="det-feedback hidden"></div>
+
+      <div class="det-actions">
+        <button id="det-check-btn" class="btn btn-check">✅ Check Clue!</button>
+        <button id="det-hint-btn" class="btn">💡 Hint (1/3)</button>
+        <button id="det-next-solved-btn" class="btn active hidden" style="flex:1;">➡️ Next Case</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================================================================
+       🏆 DETECTIVE BADGES MODAL
+       ====================================================================== -->
+  <section id="badges-modal" class="hud-glass badges-modal hidden">
+    <div class="card-header">
+      <div>
+        <h2 class="card-title">🏆 Detective Badge Case</h2>
+        <div id="badges-summary" class="card-sub">Collect stars &amp; solve cases to unlock all 7 badges!</div>
+      </div>
+      <button id="badges-close" class="btn-close" aria-label="Close">✕</button>
+    </div>
+    <div id="badges-grid" class="badges-grid"></div>
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-top:8px;">
+      <button id="badges-reset" class="btn" style="font-size:11px; color:#fca5a5;">🗑️ Reset Progress</button>
+      <button id="badges-ok" class="btn active">Keep Investigating! 🕵️</button>
+    </div>
+  </section>
+
+  <!-- ======================================================================
+       BOTTOM DOCK: PLAYBACK, TIME SLIDER, SEASONS & SCALE OF THE UNIVERSE
+       ====================================================================== -->
+  <footer class="hud-glass bottom-dock">
+    <div class="dock-row">
+      <div class="btn-group">
+        <button id="play-pause" class="btn active">⏸️ Pause</button>
+        <button id="play-day" class="btn" title="14,400x — 1 Earth day per 6 seconds">▶️ Day</button>
+        <button id="play-fast" class="btn" title="57,600x — 1 Earth day per 1.5 seconds">⏩ Fast</button>
+        <button id="play-month" class="btn" title="345,600x — Full Moon cycle in ~7.4s">🌙 Month</button>
+        <button id="play-year" class="btn" title="Full 365-day orbit around the Sun in ~8s">☀️ Year</button>
+        <button id="play-now" class="btn">🕒 Right Now</button>
+      </div>
+
+      <div class="slider-wrap">
+        <div class="slider-labels">
+          <span>🌙 00:00 UTC</span>
+          <span>✨ Move Time ✨</span>
+          <span>🌙 23:59 UTC</span>
+        </div>
+        <input id="time-slider" type="range" min="0" max="1439" value="720" aria-label="Time of Day Slider" />
+      </div>
+
+      <div class="btn-group" aria-label="Seasons">
+        <button class="btn active" data-season="today">Today</button>
+        <button class="btn" data-season="mar">🌸 Mar 20</button>
+        <button class="btn" data-season="jun">☀️ Jun 21</button>
+        <button class="btn" data-season="sep">🍂 Sep 22</button>
+        <button class="btn" data-season="dec">❄️ Dec 21</button>
+      </div>
+    </div>
+
+    <div class="dock-row">
+      <div class="btn-group">
+        <button id="zoom-out" class="btn" title="Zoom Out">➖</button>
+        <button id="zoom-in" class="btn" title="Zoom In">➕</button>
+        <button class="btn" data-zoom="0.12">☀️ Orbit</button>
+        <button class="btn active" data-zoom="1.0">🌍 Earth</button>
+        <button class="btn" data-zoom="2.4">🗺️ Continents</button>
+        <button class="btn" data-zoom="5.2">🏞️ Countries</button>
+        <button class="btn" data-zoom="11.5">🏙️ Close-Up</button>
+      </div>
+
+      <div class="slider-wrap">
+        <div class="slider-labels">
+          <span>☀️ Solar Orbit</span>
+          <span id="zoom-readout">Zoom 1.0×</span>
+          <span>🏙️ Close-Up</span>
+        </div>
+        <input id="zoom-slider" type="range" min="0" max="1000" value="446" aria-label="Scale of the Universe Zoom" />
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      'use strict';
+
+      /* ======================================================================
+         1. SAFE STORAGE FALLBACK (NEVER CRASHES IN SANDBOXED IFRAMES)
+         ====================================================================== */
+      const memStorage = {};
+      function safeGetStorage(key) {
+        try {
+          return window.localStorage.getItem(key);
+        } catch (e) {
+          return memStorage[key] || null;
+        }
+      }
+      function safeSetStorage(key, val) {
+        memStorage[key] = val;
+        try {
+          window.localStorage.setItem(key, val);
+        } catch (e) {
+          /* sandboxed iframe fallback */
+        }
+      }
+
+      /* ======================================================================
+         2. CONSTANTS & ASTRONOMICAL PARAMETERS
+         ====================================================================== */
+      const DEG = Math.PI / 180;
+      const RAD = 180 / Math.PI;
+      const DAY_MS = 86400000;
+      const YEAR_MS = 365.24219 * DAY_MS;
+      const DEC_SOLSTICE_MS = Date.UTC(2026, 11, 21, 20, 50, 0);
+
+      const EARTH_RADIUS_KM = 6371;
+      const TILT = 23.44 * DEG;
+      const MOON_INCL = 5.145 * DEG;
+      const MOON_ORBIT_R = 1.88; // In Earth radii (fits cleanly at 1.0x zoom)
+      const ISS_ORBIT_R = 1.24;
+
+      const SYNODIC_DAYS = 29.530588853;
+      const SYNODIC_MS = SYNODIC_DAYS * DAY_MS;
+      const REF_NEW_MOON_MS = Date.UTC(2000, 0, 6, 18, 14, 0);
+      const ISS_PERIOD_MS = 92.68 * 60000;
+
+      // Fixed Inertial Axial Tilt (always leans toward Polaris)
+      const N_AXIS = { x: Math.sin(TILT), y: Math.cos(TILT), z: 0 };
+      const E1_EQ  = { x: Math.cos(TILT), y: -Math.sin(TILT), z: 0 };
+      const E3_EQ  = { x: 0, y: 0, z: 1 };
+
+      // Logarithmic Scale of the Universe Zoom Bounds
+      const MIN_ZOOM = 0.12;
+      const MAX_ZOOM = 14.0;
+      const LOG_MIN = Math.log(MIN_ZOOM);
+      const LOG_MAX = Math.log(MAX_ZOOM);
+
+      /* ======================================================================
+         3. DATA: FEATURED CITIES, WORLD CITIES, LANDMARKS & WILDLIFE
+         ====================================================================== */
+      const FEATURED_CITIES = [
+        { id: 'manchester', name: 'Manchester', country: 'United Kingdom', flag: '🇬🇧', lat: 53.4808, lon: -2.2426, tz: 'Europe/London', fallbackOff: 0, featured: true, fact: 'Manchester is famous for its two big football teams, its busy bee symbol, and inventing the first modern computer!' },
+        { id: 'siliguri', name: 'Siliguri', country: 'India', flag: '🇮🇳', lat: 26.7271, lon: 88.3953, tz: 'Asia/Kolkata', fallbackOff: 5.5, featured: true, fact: 'Siliguri is the gateway to the snowy Himalayan mountains and famous Darjeeling tea gardens!' },
+        { id: 'pune', name: 'Pune', country: 'India', flag: '🇮🇳', lat: 18.5204, lon: 73.8567, tz: 'Asia/Kolkata', fallbackOff: 5.5, featured: true, fact: 'Pune sits near the lush green Western Ghats hills and is known for colorful festivals and science museums!' },
+        { id: 'harrisburg', name: 'Harrisburg', country: 'United States', flag: '🇺🇸', lat: 40.2732, lon: -76.8867, tz: 'America/New_York', fallbackOff: -5, featured: true, fact: 'Harrisburg is the capital of Pennsylvania, right along the wide Susquehanna River near the Appalachian Mountains!' }
+      ];
+
+      const WORLD_CITIES = [
+        { id: 'london', name: 'London', country: 'UK', flag: '🇬🇧', lat: 51.5074, lon: -0.1278, tz: 'Europe/London', fallbackOff: 0, fact: 'The golden Prime Meridian (0° longitude) runs right through Greenwich in London!' },
+        { id: 'newyork', name: 'New York', country: 'USA', flag: '🇺🇸', lat: 40.7128, lon: -74.006, tz: 'America/New_York', fallbackOff: -5, fact: 'New York City has over 800 languages spoken and the giant Statue of Liberty!' },
+        { id: 'tokyo', name: 'Tokyo', country: 'Japan', flag: '🇯🇵', lat: 35.6762, lon: 139.6503, tz: 'Asia/Tokyo', fallbackOff: 9, fact: 'Japan is called the Land of the Rising Sun because it sees the morning Sun early!' },
+        { id: 'sydney', name: 'Sydney', country: 'Australia', flag: '🇦🇺', lat: -33.8688, lon: 151.2093, tz: 'Australia/Sydney', fallbackOff: 10, fact: 'When it is winter in Europe and the USA, it is warm summer beach weather in Sydney!' },
+        { id: 'rio', name: 'Rio de Janeiro', country: 'Brazil', flag: '🇧🇷', lat: -22.9068, lon: -43.1729, tz: 'America/Sao_Paulo', fallbackOff: -3, fact: 'Rio has sunny beaches, rainforests, and a huge statue overlooking the bay!' },
+        { id: 'cairo', name: 'Cairo', country: 'Egypt', flag: '🇪🇬', lat: 30.0444, lon: 31.2357, tz: 'Africa/Cairo', fallbackOff: 2, fact: 'Cairo sits beside the Nile River and the ancient Great Pyramids of Giza!' },
+        { id: 'capetown', name: 'Cape Town', country: 'South Africa', flag: '🇿🇦', lat: -33.9249, lon: 18.4241, tz: 'Africa/Johannesburg', fallbackOff: 2, fact: 'Cape Town sits beneath flat-topped Table Mountain where two big oceans meet!' },
+        { id: 'nairobi', name: 'Nairobi', country: 'Kenya', flag: '🇰🇪', lat: -1.2921, lon: 36.8219, tz: 'Africa/Nairobi', fallbackOff: 3, fact: 'Nairobi is right near the Equator, so day and night are almost 12 hours each all year!' },
+        { id: 'reykjavik', name: 'Reykjavik', country: 'Iceland', flag: '🇮🇸', lat: 64.1466, lon: -21.9426, tz: 'Atlantic/Reykjavik', fallbackOff: 0, fact: 'In June, the Sun barely sets in Reykjavik—kids can see daylight almost at midnight!' },
+        { id: 'tromso', name: 'Tromsø', country: 'Norway', flag: '🇳🇴', lat: 69.6492, lon: 18.9553, tz: 'Europe/Oslo', fallbackOff: 1, fact: 'Tromsø is inside the Arctic Circle! It has the Midnight Sun in June and Polar Night in December!' },
+        { id: 'la', name: 'Los Angeles', country: 'USA', flag: '🇺🇸', lat: 34.0522, lon: -118.2437, tz: 'America/Los_Angeles', fallbackOff: -8, fact: 'Los Angeles is sunny almost every day and is where many animated movies are made!' },
+        { id: 'singapore', name: 'Singapore', country: 'Singapore', flag: '🇸🇬', lat: 1.3521, lon: 103.8198, tz: 'Asia/Singapore', fallbackOff: 8, fact: 'Singapore is an island city-state just 1 degree north of the Equator!' },
+        { id: 'paris', name: 'Paris', country: 'France', flag: '🇫🇷', lat: 48.8566, lon: 2.3522, tz: 'Europe/Paris', fallbackOff: 1, fact: 'Paris is called the City of Light and is home to the sparkling Eiffel Tower!' },
+        { id: 'auckland', name: 'Auckland', country: 'New Zealand', flag: '🇳🇿', lat: -36.8485, lon: 174.7633, tz: 'Pacific/Auckland', fallbackOff: 12, fact: 'Auckland is one of the very first big cities on Earth to welcome each brand-new day!' }
+      ];
+
+      const LANDMARKS = [
+        { id: 'taj', name: 'Taj Mahal', country: 'India', flag: '🕌', lat: 27.1751, lon: 78.0421, tz: 'Asia/Kolkata', fallbackOff: 5.5, minZoom: 2.2, isLandmark: true, fact: 'The Taj Mahal is a sparkling white marble palace in Agra, India!' },
+        { id: 'everest', name: 'Mount Everest', country: 'Nepal / Tibet', flag: '🏔️', lat: 27.9881, lon: 86.925, tz: 'Asia/Kathmandu', fallbackOff: 5.75, minZoom: 2.2, isLandmark: true, fact: 'Mount Everest is the tallest mountain on Earth—nearly 9 kilometers high!' },
+        { id: 'pyramids', name: 'Great Pyramids', country: 'Egypt', flag: '🔺', lat: 29.9792, lon: 31.1342, tz: 'Africa/Cairo', fallbackOff: 2, minZoom: 2.2, isLandmark: true, fact: 'Built over 4,500 years ago from millions of giant stone blocks!' },
+        { id: 'reef', name: 'Great Barrier Reef', country: 'Australia', flag: '🐠', lat: -18.2871, lon: 147.6992, tz: 'Australia/Brisbane', fallbackOff: 10, minZoom: 2.2, isLandmark: true, fact: 'The largest coral reef on Earth—so huge astronauts can see it from space!' },
+        { id: 'machu', name: 'Machu Picchu', country: 'Peru', flag: '⛰️', lat: -13.1631, lon: -72.545, tz: 'America/Lima', fallbackOff: -5, minZoom: 2.2, isLandmark: true, fact: 'An ancient Incan stone city perched high in the clouds of the Andes Mountains!' },
+        { id: 'greatwall', name: 'Great Wall', country: 'China', flag: '🧱', lat: 40.4319, lon: 116.5704, tz: 'Asia/Shanghai', fallbackOff: 8, minZoom: 2.2, isLandmark: true, fact: 'The Great Wall winds like a giant dragon for thousands of kilometers!' },
+        { id: 'eiffel', name: 'Eiffel Tower', country: 'France', flag: '🗼', lat: 48.8584, lon: 2.2945, tz: 'Europe/Paris', fallbackOff: 1, minZoom: 3.0, isLandmark: true, fact: 'The Eiffel Tower grows up to 15 centimeters taller in warm summer sunlight!' },
+        { id: 'liberty', name: 'Statue of Liberty', country: 'USA', flag: '🗽', lat: 40.6892, lon: -74.0445, tz: 'America/New_York', fallbackOff: -5, minZoom: 3.0, isLandmark: true, fact: 'A giant copper gift from France that turned green from ocean air!' },
+        { id: 'kilimanjaro', name: 'Mt. Kilimanjaro', country: 'Tanzania', flag: '🗻', lat: -3.0674, lon: 37.3556, tz: 'Africa/Dar_es_Salaam', fallbackOff: 3, minZoom: 2.6, isLandmark: true, fact: 'Even right near the warm Equator, its peak is topped with snow!' },
+        { id: 'amazon', name: 'Amazon Rainforest', country: 'South America', flag: '🌴', lat: -3.4653, lon: -62.2159, tz: 'America/Manaus', fallbackOff: -4, minZoom: 2.4, isLandmark: true, fact: 'Home to colorful macaws, jaguars, and millions of giant trees!' },
+        { id: 'colosseum', name: 'Colosseum', country: 'Italy', flag: '🏛️', lat: 41.8902, lon: 12.4922, tz: 'Europe/Rome', fallbackOff: 1, minZoom: 3.2, isLandmark: true, fact: 'A giant ancient Roman amphitheater built nearly 2,000 years ago!' },
+        { id: 'grandcanyon', name: 'Grand Canyon', country: 'USA', flag: '🏜️', lat: 36.1069, lon: -112.1129, tz: 'America/Phoenix', fallbackOff: -7, minZoom: 2.6, isLandmark: true, fact: 'Carved over millions of years by the Colorado River—over a mile deep!' }
+      ];
+
+      const WILDLIFE = [
+        { id: 'polarbear', name: 'Polar Bears', country: 'Arctic', flag: '🐻‍❄️', lat: 78.2, lon: 15.6, tz: 'Europe/Oslo', fallbackOff: 1, minZoom: 2.2, isWildlife: true, fact: 'Polar bears have black skin underneath their clear fur to soak up warm sunlight!' },
+        { id: 'penguin', name: 'Emperor Penguins', country: 'Antarctica', flag: '🐧', lat: -75.0, lon: 25.0, tz: 'UTC', fallbackOff: 0, minZoom: 2.2, isWildlife: true, fact: 'Emperor penguins huddle together in big cozy circles to stay warm in the icy wind!' },
+        { id: 'panda', name: 'Giant Pandas', country: 'China', flag: '🐼', lat: 30.7, lon: 104.1, tz: 'Asia/Shanghai', fallbackOff: 8, minZoom: 2.2, isWildlife: true, fact: 'Giant pandas spend up to 12 hours every day munching on crunchy bamboo!' },
+        { id: 'kangaroo', name: 'Kangaroos', country: 'Australia', flag: '🦘', lat: -25.3, lon: 133.8, tz: 'Australia/Darwin', fallbackOff: 9.5, minZoom: 2.2, isWildlife: true, fact: 'Kangaroos can hop over 9 meters in a single jump—and cannot walk backwards!' },
+        { id: 'lion', name: 'African Lions', country: 'Serengeti', flag: '🦁', lat: -2.3, lon: 34.8, tz: 'Africa/Dar_es_Salaam', fallbackOff: 3, minZoom: 2.2, isWildlife: true, fact: 'A lion’s mighty roar can be heard from 8 kilometers away across the savanna!' },
+        { id: 'whale', name: 'Blue Whales', country: 'Pacific Ocean', flag: '🐋', lat: 12.0, lon: -132.0, tz: 'UTC', fallbackOff: -9, minZoom: 2.2, isWildlife: true, fact: 'The Blue Whale is the biggest animal to have ever lived on Earth!' },
+        { id: 'aurora', name: 'Northern Lights', country: 'Arctic Sky', flag: '🌌', lat: 68.5, lon: 20.0, tz: 'Europe/Stockholm', fallbackOff: 1, minZoom: 2.2, isWildlife: true, fact: 'Glowing green and purple ribbons dancing in the polar night sky from solar wind!' }
+      ];
+
+      const ALL_ITEMS = [...FEATURED_CITIES, ...WORLD_CITIES, ...LANDMARKS, ...WILDLIFE];
+
+      const SPACE_FACTS = [
+        '☀️ Earth zooms around the Sun once every 365.24 days in a giant counter-clockwise orbit—that is why we have a whole year!',
+        '📐 Earth is tilted by 23.44° and ALWAYS leans toward the North Star (Polaris)! In June the North Pole leans toward the Sun (Summer); in December it leans away (Winter).',
+        '🌍 Earth spins once every 24 hours from West to East (counter-clockwise from above the North Pole). That is why the Sun rises in the East!',
+        '🌙 The Moon orbits Earth counter-clockwise—the exact same direction Earth spins and orbits the Sun! It takes 29.53 days from Full Moon to Full Moon.',
+        '🕒 Earth is divided into 24 Time Zones—one for each hour of the day. When kids in Manchester eat lunch, kids in Pune have an evening snack!',
+        '🌅 The glowing orange band between Day and Night is called the Terminator! People on one side see sunrise, and on the other side, sunset.',
+        '🛰️ The International Space Station zooms around Earth every 93 minutes—astronauts see 16 sunrises and 16 sunsets every day!'
+      ];
+
+      const REGION_LABELS = [
+        { name: 'NORTH AMERICA', lat: 44, lon: -102, ocean: false },
+        { name: 'SOUTH AMERICA', lat: -15, lon: -60, ocean: false },
+        { name: 'EUROPE', lat: 51, lon: 14, ocean: false },
+        { name: 'AFRICA', lat: 4, lon: 20, ocean: false },
+        { name: 'ASIA', lat: 46, lon: 92, ocean: false },
+        { name: 'AUSTRALIA', lat: -25, lon: 134, ocean: false },
+        { name: 'ANTARCTICA', lat: -80, lon: 0, ocean: false },
+        { name: 'PACIFIC OCEAN', lat: 4, lon: -145, ocean: true },
+        { name: 'ATLANTIC OCEAN', lat: 18, lon: -38, ocean: true },
+        { name: 'INDIAN OCEAN', lat: -18, lon: 78, ocean: true }
+      ];
+
+      const CONTINENTS = [
+        [[-166,65],[-160,70],[-140,70],[-125,70],[-110,68],[-95,69],[-82,63],[-92,57],[-80,52],[-64,58],[-55,52],[-60,45],[-70,42],[-75,35],[-81,25],[-83,30],[-90,29],[-97,26],[-96,19],[-88,21],[-84,10],[-78,8],[-83,9],[-92,15],[-105,20],[-112,28],[-117,32],[-124,42],[-125,49],[-136,58],[-150,60],[-162,56],[-166,65]],
+        [[-52,60],[-42,60],[-34,68],[-20,74],[-18,81],[-38,83],[-58,81],[-70,76],[-56,70],[-52,60]],
+        [[-78,9],[-72,11],[-62,10],[-50,2],[-35,-6],[-38,-14],[-42,-23],[-52,-33],[-62,-40],[-67,-54],[-73,-53],[-75,-42],[-71,-30],[-71,-18],[-81,-5],[-78,2],[-78,9]],
+        [[-6,50],[1,51],[1,53],[-2,56],[-5,58],[-6,55],[-5,52],[-6,50]],
+        [[-10,52],[-6,52],[-6,55],[-9,55],[-10,52]],
+        [[-9,37],[-9,43],[-2,43],[-4,48],[2,51],[8,54],[10,57],[5,60],[12,66],[20,70],[30,70],[40,67],[60,68],[60,50],[46,45],[38,45],[30,46],[26,41],[22,37],[16,40],[12,44],[6,43],[0,39],[-5,36],[-9,37]],
+        [[-17,15],[-13,28],[-6,35],[10,37],[12,33],[25,32],[32,31],[40,18],[51,12],[48,4],[41,-4],[40,-15],[35,-24],[28,-33],[18,-34],[14,-22],[12,-6],[9,4],[0,5],[-8,5],[-15,10],[-17,15]],
+        [[44,-25],[47,-25],[50,-15],[49,-12],[44,-18],[44,-25]],
+        [[26,41],[36,37],[35,31],[40,20],[44,13],[52,16],[59,22],[56,26],[48,30],[52,27],[62,25],[68,24],[72,21],[75,14],[77,8],[80,10],[82,16],[88,22],[92,21],[97,16],[100,13],[103,1],[105,10],[109,13],[108,21],[114,22],[121,25],[122,31],[120,36],[124,40],[129,35],[130,42],[140,48],[142,56],[160,60],[175,66],[160,70],[135,72],[105,76],[75,72],[60,68],[60,50],[46,45],[38,45],[30,46],[26,41]],
+        [[80,9],[82,7],[81,6],[80,7],[80,9]],
+        [[130,32],[136,34],[141,36],[142,41],[145,44],[141,45],[139,39],[134,35],[130,32]],
+        [[95,5],[100,1],[106,-6],[115,-8],[114,-7],[104,-5],[98,2],[95,5]],
+        [[109,1],[118,5],[118,-3],[112,-3],[109,1]],
+        [[132,-2],[142,-3],[150,-10],[144,-9],[136,-5],[132,-2]],
+        [[114,-22],[122,-17],[130,-12],[136,-12],[142,-11],[146,-18],[153,-28],[150,-37],[140,-38],[132,-32],[115,-34],[113,-26],[114,-22]],
+        [[173,-35],[178,-38],[175,-41],[172,-43],[167,-46],[170,-42],[173,-35]],
+        [[-180,-72],[-150,-75],[-120,-73],[-90,-73],[-60,-64],[-45,-72],[0,-70],[45,-68],[90,-67],[135,-67],[170,-72],[180,-72],[180,-90],[-180,-90],[-180,-72]]
+      ];
+
+      /* ======================================================================
+         4. APPLICATION STATE (SINGLE AUTHORITATIVE CLOCK: simMs)
+         ====================================================================== */
+      const state = {
+        simMs: Date.now(),
+        season: 'today',
+        playMode: 'pause', // 'pause' | 'day' | 'fast' | 'month' | 'year'
+        camAz: 0,
+        camEl: 0,
+        targetAz: 0,
+        targetEl: 0,
+        zoom: 1.0,
+        targetZoom: 1.0,
+        orbitBlend: 0,
+        showZones: true,
+        showRays: true,
+        showNoon: true,
+        showOrbit: true,
+        showClouds: true,
+        selectedItem: null,
+        compareItem: null,
+        waitingCompare: false,
+        customPin: null,
+        factIndex: 0
+      };
+
+      /* ======================================================================
+         5. CANVAS SETUP & VIEWPORT ALIGNMENT
+         ====================================================================== */
+      const spaceCanvas = document.getElementById('space-canvas');
+      const globeCanvas = document.getElementById('globe-canvas');
+      const overlayCanvas = document.getElementById('overlay-canvas');
+
+      const spaceCtx = spaceCanvas.getContext('2d');
+      const overlayCtx = overlayCanvas.getContext('2d');
+
+      let cssW = 1, cssH = 1, dpr = 1;
+      let cx = 0, cy = 0, baseRadiusCss = 120;
+
+      const STARS = [];
+      for (let i = 0; i < 220; i++) {
+        STARS.push({
+          x: Math.random(), y: Math.random(),
+          r: 0.5 + Math.random() * 1.5,
+          a: 0.35 + Math.random() * 0.65,
+          tw: 0.8 + Math.random() * 2.4,
+          ph: Math.random() * Math.PI * 2,
+          tint: i % 7 === 0 ? '#bae6fd' : (i % 11 === 0 ? '#fef08a' : '#ffffff')
+        });
+      }
+
+      function resizeCanvases() {
+        cssW = Math.max(1, window.innerWidth || 1024);
+        cssH = Math.max(1, window.innerHeight || 768);
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+        const pw = Math.round(cssW * dpr);
+        const ph = Math.round(cssH * dpr);
+
+        [spaceCanvas, globeCanvas, overlayCanvas].forEach((c) => {
+          if (c.width !== pw || c.height !== ph) {
+            c.width = pw;
+            c.height = ph;
+          }
+        });
+
+        cx = cssW * 0.5;
+        cy = cssH * 0.49;
+        baseRadiusCss = Math.min(cssW, cssH) * 0.24;
+
+        if (gl) gl.viewport(0, 0, pw, ph);
+      }
+
+      /* ======================================================================
+         6. PROCEDURAL 2048x1024 EARTH TEXTURES (DAY, NIGHT, DATA)
+         ====================================================================== */
+      const TEX_W = 2048;
+      const TEX_H = 1024;
+
+      function createProceduralEarthCanvases() {
+        const dayC = document.createElement('canvas');
+        dayC.width = TEX_W; dayC.height = TEX_H;
+        const dCtx = dayC.getContext('2d');
+
+        const nightC = document.createElement('canvas');
+        nightC.width = TEX_W; nightC.height = TEX_H;
+        const nCtx = nightC.getContext('2d');
+
+        const dataC = document.createElement('canvas');
+        dataC.width = TEX_W; dataC.height = TEX_H;
+        const mCtx = dataC.getContext('2d');
+
+        const lonToX = (lon) => ((lon + 180) / 360) * TEX_W;
+        const latToY = (lat) => ((90 - lat) / 180) * TEX_H;
+
+        // Ocean gradient
+        const oceanGrad = dCtx.createLinearGradient(0, 0, 0, TEX_H);
+        oceanGrad.addColorStop(0.0, '#1e3a5f');
+        oceanGrad.addColorStop(0.18, '#0c4a6e');
+        oceanGrad.addColorStop(0.5, '#0369a1');
+        oceanGrad.addColorStop(0.82, '#0c4a6e');
+        oceanGrad.addColorStop(1.0, '#1e3a5f');
+        dCtx.fillStyle = oceanGrad;
+        dCtx.fillRect(0, 0, TEX_W, TEX_H);
+
+        nCtx.fillStyle = '#030816';
+        nCtx.fillRect(0, 0, TEX_W, TEX_H);
+
+        mCtx.fillStyle = 'rgb(0,0,0)';
+        mCtx.fillRect(0, 0, TEX_W, TEX_H);
+
+        function tracePoly(ctx, poly) {
+          ctx.beginPath();
+          poly.forEach((pt, idx) => {
+            const x = lonToX(pt[0]);
+            const y = latToY(pt[1]);
+            if (idx === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          });
+          ctx.closePath();
+        }
+
+        // Shallow turquoise coastal shelves
+        dCtx.save();
+        dCtx.lineJoin = 'round';
+        dCtx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+        dCtx.lineWidth = 14;
+        CONTINENTS.forEach((poly) => { tracePoly(dCtx, poly); dCtx.stroke(); });
+        dCtx.restore();
+
+        // Base landmass
+        const landGrad = dCtx.createLinearGradient(0, 0, 0, TEX_H);
+        landGrad.addColorStop(0.0, '#f1f5f9');
+        landGrad.addColorStop(0.12, '#cbd5e1');
+        landGrad.addColorStop(0.22, '#3f6212');
+        landGrad.addColorStop(0.36, '#4d7c0f');
+        landGrad.addColorStop(0.50, '#15803d');
+        landGrad.addColorStop(0.64, '#4d7c0f');
+        landGrad.addColorStop(0.80, '#65a30d');
+        landGrad.addColorStop(0.90, '#e2e8f0');
+        landGrad.addColorStop(1.0, '#f8fafc');
+
+        CONTINENTS.forEach((poly) => {
+          tracePoly(dCtx, poly);
+          dCtx.fillStyle = landGrad;
+          dCtx.fill();
+
+          tracePoly(mCtx, poly);
+          mCtx.fillStyle = 'rgb(255, 65, 0)';
+          mCtx.fill();
+
+          tracePoly(nCtx, poly);
+          nCtx.fillStyle = '#091326';
+          nCtx.fill();
+        });
+
+        // Clipped Biomes & Mountain Relief
+        dCtx.save();
+        dCtx.beginPath();
+        CONTINENTS.forEach((poly) => {
+          poly.forEach((pt, idx) => {
+            const x = lonToX(pt[0]), y = latToY(pt[1]);
+            if (idx === 0) dCtx.moveTo(x, y); else dCtx.lineTo(x, y);
+          });
+          dCtx.closePath();
+        });
+        dCtx.clip();
+
+        function paintBiome(lon, lat, rx, ry, color) {
+          const x = lonToX(lon), y = latToY(lat);
+          const maxR = Math.max(rx, ry);
+          const g = dCtx.createRadialGradient(x, y, 2, x, y, maxR);
+          g.addColorStop(0, color);
+          g.addColorStop(1, 'rgba(0,0,0,0)');
+          dCtx.save();
+          dCtx.translate(x, y);
+          dCtx.scale(rx / maxR, ry / maxR);
+          dCtx.fillStyle = g;
+          dCtx.beginPath();
+          dCtx.arc(0, 0, maxR, 0, Math.PI * 2);
+          dCtx.fill();
+          dCtx.restore();
+        }
+
+        // Deserts
+        paintBiome(12, 23, 180, 75, 'rgba(217, 179, 108, 0.92)');
+        paintBiome(45, 24, 95, 55, 'rgba(214, 172, 102, 0.90)');
+        paintBiome(96, 42, 120, 48, 'rgba(194, 165, 114, 0.78)');
+        paintBiome(132, -25, 110, 58, 'rgba(204, 138, 86, 0.85)');
+        paintBiome(-110, 34, 70, 42, 'rgba(196, 158, 104, 0.72)');
+
+        // Rainforests
+        paintBiome(-62, -4, 110, 68, 'rgba(20, 118, 56, 0.85)');
+        paintBiome(21, 0, 82, 52, 'rgba(22, 115, 54, 0.82)');
+        paintBiome(104, 2, 75, 45, 'rgba(21, 128, 61, 0.82)');
+        paintBiome(75, 14, 28, 45, 'rgba(22, 135, 62, 0.72)');
+
+        // Ice caps
+        paintBiome(-42, 73, 110, 80, 'rgba(241, 245, 249, 0.95)');
+        dCtx.fillStyle = 'rgba(241, 245, 249, 0.95)';
+        dCtx.fillRect(0, latToY(-71), TEX_W, TEX_H - latToY(-71));
+
+        // Mountain Chains (Albedo + Green-Channel Bump Map)
+        const MOUNTAINS = [
+          { lon: 84, lat: 29, rx: 95, ry: 28, snow: true },
+          { lon: 74, lat: 15, rx: 14, ry: 44, snow: false },
+          { lon: -70, lat: -22, rx: 22, ry: 150, snow: true },
+          { lon: -112, lat: 46, rx: 45, ry: 110, snow: true },
+          { lon: -78, lat: 39, rx: 24, ry: 48, snow: false },
+          { lon: 10, lat: 46, rx: 38, ry: 18, snow: true },
+          { lon: 60, lat: 58, rx: 16, ry: 60, snow: false },
+          { lon: 35, lat: -2, rx: 14, ry: 45, snow: false }
+        ];
+        MOUNTAINS.forEach((mt) => {
+          const x = lonToX(mt.lon), y = latToY(mt.lat);
+          const maxR = Math.max(mt.rx, mt.ry);
+          paintBiome(mt.lon, mt.lat, mt.rx, mt.ry, mt.snow ? 'rgba(226, 232, 240, 0.78)' : 'rgba(120, 113, 108, 0.55)');
+          const mg = mCtx.createRadialGradient(x, y, 2, x, y, maxR);
+          mg.addColorStop(0, 'rgba(255, 255, 0, 0.95)');
+          mg.addColorStop(1, 'rgba(255, 65, 0, 0)');
+          mCtx.save();
+          mCtx.translate(x, y);
+          mCtx.scale(mt.rx / maxR, mt.ry / maxR);
+          mCtx.fillStyle = mg;
+          mCtx.beginPath();
+          mCtx.arc(0, 0, maxR, 0, Math.PI * 2);
+          mCtx.fill();
+          mCtx.restore();
+        });
+        dCtx.restore();
+
+        // Inland Seas & Lakes
+        const LAKES = [
+          { lon: 51, lat: 42, rx: 16, ry: 32 },
+          { lon: 34, lat: 43, rx: 24, ry: 12 },
+          { lon: -84, lat: 45, rx: 26, ry: 14 },
+          { lon: 33, lat: -1, rx: 10, ry: 10 },
+          { lon: 18, lat: 35, rx: 68, ry: 16 },
+          { lon: 38, lat: 21, rx: 10, ry: 32 }
+        ];
+        LAKES.forEach((lk) => {
+          const x = lonToX(lk.lon), y = latToY(lk.lat);
+          dCtx.fillStyle = '#0369a1';
+          dCtx.beginPath(); dCtx.ellipse(x, y, lk.rx, lk.ry, 0, 0, Math.PI * 2); dCtx.fill();
+          mCtx.fillStyle = 'rgb(0,0,0)';
+          mCtx.beginPath(); mCtx.ellipse(x, y, lk.rx, lk.ry, 0, 0, Math.PI * 2); mCtx.fill();
+        });
+
+        // Glowing Night City Lights
+        const CITY_CLUSTERS = [
+          [-2.2, 53.5, 22], [0, 51.5, 24], [2.3, 48.8, 22], [10, 51, 32], [12.5, 42, 22],
+          [88.4, 26.7, 20], [73.8, 18.5, 24], [77.2, 28.6, 28], [72.8, 19.1, 24], [80.2, 13.1, 20],
+          [-76.9, 40.3, 22], [-74.0, 40.7, 28], [-87.6, 41.8, 22], [-118.2, 34.0, 26], [-95.4, 29.7, 20],
+          [139.7, 35.7, 28], [121.5, 31.2, 32], [116.4, 39.9, 28], [114.1, 22.3, 24], [103.8, 1.3, 16],
+          [31.2, 30.0, 22], [-46.6, -23.5, 24], [-43.2, -22.9, 20], [151.2, -33.8, 18], [18.4, -33.9, 18]
+        ];
+        CITY_CLUSTERS.forEach(([lon, lat, rad]) => {
+          const x = lonToX(lon), y = latToY(lat);
+          const g = nCtx.createRadialGradient(x, y, 1, x, y, rad);
+          g.addColorStop(0, 'rgba(255, 232, 145, 0.95)');
+          g.addColorStop(0.35, 'rgba(251, 191, 36, 0.55)');
+          g.addColorStop(1, 'rgba(251, 191, 36, 0)');
+          nCtx.fillStyle = g;
+          nCtx.beginPath(); nCtx.arc(x, y, rad, 0, Math.PI * 2); nCtx.fill();
+        });
+
+        // Blue-Channel Procedural Cloud Wisps
+        mCtx.save();
+        mCtx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < 220; i++) {
+          const cx0 = Math.random() * TEX_W;
+          const cy0 = (0.08 + Math.random() * 0.84) * TEX_H;
+          const rx = 25 + Math.random() * 95;
+          const ry = 8 + Math.random() * 24;
+          const cg = mCtx.createRadialGradient(cx0, cy0, 2, cx0, cy0, rx);
+          cg.addColorStop(0, 'rgba(0, 0, 255, 0.45)');
+          cg.addColorStop(1, 'rgba(0, 0, 255, 0)');
+          mCtx.save();
+          mCtx.translate(cx0, cy0);
+          mCtx.scale(1, ry / rx);
+          mCtx.fillStyle = cg;
+          mCtx.beginPath(); mCtx.arc(0, 0, rx, 0, Math.PI * 2); mCtx.fill();
+          mCtx.restore();
+        }
+        mCtx.restore();
+
+        return { dayC, nightC, dataC };
+      }
+
+      const earthTextures = createProceduralEarthCanvases();
+
+      /* ======================================================================
+         7. WEBGL 1.0 RAY-TRACED 3D SPHERE SHADER + BULLETPROOF 2D FALLBACK
+         ====================================================================== */
+      let gl = null;
+      let glProg = null;
+      let glLoc = {};
+      let fallback2DCtx = null;
+
+      function initGlobeRenderer() {
+        try {
+          gl = globeCanvas.getContext('webgl', { alpha: true, antialias: true, premultipliedAlpha: false })
+            || globeCanvas.getContext('experimental-webgl', { alpha: true, antialias: true, premultipliedAlpha: false });
+          if (!gl) throw new Error('WebGL unavailable');
+
+          const vsSource = `
+            attribute vec2 a_pos;
+            void main() {
+              gl_Position = vec4(a_pos, 0.0, 1.0);
+            }
+          `;
+
+          const fsSource = `
+            precision highp float;
+            uniform vec2 u_center;
+            uniform float u_radius;
+            uniform vec3 u_camRight;
+            uniform vec3 u_camUp;
+            uniform vec3 u_camFwd;
+            uniform vec3 u_U0;
+            uniform vec3 u_U90E;
+            uniform vec3 u_Axis;
+            uniform vec3 u_sunDir;
+            uniform float u_cloudShift;
+            uniform float u_showClouds;
+            uniform float u_zoom;
+            uniform sampler2D u_dayTex;
+            uniform sampler2D u_nightTex;
+            uniform sampler2D u_dataTex;
+
+            const float PI = 3.14159265359;
+
+            float hash21(vec2 p) {
+              p = fract(p * vec2(123.34, 456.21));
+              p += dot(p, p + 45.32);
+              return fract(p.x * p.y);
+            }
+
+            float noise2(vec2 p) {
+              vec2 i = floor(p);
+              vec2 f = fract(p);
+              f = f * f * (3.0 - 2.0 * f);
+              float a = hash21(i);
+              float b = hash21(i + vec2(1.0, 0.0));
+              float c = hash21(i + vec2(0.0, 1.0));
+              float d = hash21(i + vec2(1.0, 1.0));
+              return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+            }
+
+            void main() {
+              vec2 p = (gl_FragCoord.xy - u_center) / u_radius;
+              float r2 = dot(p, p);
+
+              if (r2 > 1.0) {
+                float dist = sqrt(r2);
+                if (dist > 1.13) discard;
+                vec3 edgeDir = normalize(p.x * u_camRight + p.y * u_camUp);
+                float sunFace = smoothstep(-0.35, 0.55, dot(edgeDir, u_sunDir));
+                float glow = exp(-18.0 * (dist - 1.0)) * (0.18 + 0.62 * sunFace);
+                vec3 atmoCol = mix(vec3(0.18, 0.45, 0.95), vec3(0.45, 0.82, 1.0), sunFace);
+                gl_FragColor = vec4(atmoCol, glow);
+                return;
+              }
+
+              float vz = sqrt(max(0.0, 1.0 - r2));
+              vec3 N_world = normalize(p.x * u_camRight + p.y * u_camUp + vz * u_camFwd);
+
+              float x_e = dot(N_world, u_U0);
+              float y_e = dot(N_world, u_U90E);
+              float z_e = clamp(dot(N_world, u_Axis), -1.0, 1.0);
+              float lat = asin(z_e);
+              float lon = atan(y_e, x_e);
+              vec2 uv = vec2(lon / (2.0 * PI) + 0.5, 0.5 - lat / PI);
+
+              vec3 dayCol = texture2D(u_dayTex, uv).rgb;
+              vec3 nightCol = texture2D(u_nightTex, uv).rgb;
+              vec3 data = texture2D(u_dataTex, uv).rgb;
+
+              float landMask = data.r;
+              float elev = data.g;
+
+              float micro = (noise2(uv * vec2(260.0, 130.0)) - 0.5) * 0.08 * clamp(u_zoom * 0.35, 0.25, 1.0);
+              dayCol += micro * (0.4 + 0.6 * landMask);
+
+              vec2 eps = vec2(1.0 / 2048.0, 1.0 / 1024.0);
+              float eR = texture2D(u_dataTex, uv + vec2(eps.x, 0.0)).g;
+              float eU = texture2D(u_dataTex, uv - vec2(0.0, eps.y)).g;
+              vec3 T_east = normalize(cross(u_Axis, N_world) + vec3(0.0001));
+              vec3 T_north = normalize(cross(N_world, T_east));
+              vec3 N_bump = normalize(N_world + ((elev - eR) * T_east + (elev - eU) * T_north) * 1.8 * landMask);
+
+              float ndl = dot(N_world, u_sunDir);
+              float ndlBump = dot(N_bump, u_sunDir);
+
+              float dayFactor = smoothstep(-0.14, 0.22, ndl);
+              float diffuse = max(0.0, ndlBump) * 0.92 + 0.14;
+              vec3 litDay = dayCol * diffuse;
+
+              vec3 H = normalize(u_sunDir + u_camFwd);
+              float spec = pow(max(0.0, dot(N_world, H)), 36.0) * (1.0 - landMask) * smoothstep(0.0, 0.25, ndl);
+              litDay += vec3(0.95, 0.92, 0.78) * spec * 0.55;
+
+              float twilight = exp(-pow((ndl - 0.01) / 0.11, 2.0));
+              vec3 col = mix(nightCol * 1.15, litDay, dayFactor);
+              col += vec3(1.0, 0.45, 0.12) * twilight * 0.34;
+
+              if (u_showClouds > 0.5) {
+                vec2 cuv = vec2(fract(uv.x - u_cloudShift), uv.y);
+                float cloud = texture2D(u_dataTex, cuv).b * 0.85;
+                vec3 cloudCol = mix(vec3(0.08, 0.12, 0.22), vec3(0.98, 0.99, 1.0), dayFactor);
+                cloudCol += vec3(1.0, 0.55, 0.22) * twilight * 0.45;
+                col = mix(col, cloudCol, clamp(cloud * 0.78, 0.0, 0.85));
+              }
+
+              float fresnel = pow(1.0 - vz, 3.0);
+              float rimSun = smoothstep(-0.25, 0.5, ndl);
+              col += vec3(0.32, 0.72, 1.0) * fresnel * (0.12 + 0.42 * rimSun);
+
+              gl_FragColor = vec4(col, 1.0);
+            }
+          `;
+
+          function compile(type, src) {
+            const s = gl.createShader(type);
+            gl.shaderSource(s, src);
+            gl.compileShader(s);
+            if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+              throw new Error(gl.getShaderInfoLog(s) || 'Shader compile error');
+            }
+            return s;
+          }
+
+          const vs = compile(gl.VERTEX_SHADER, vsSource);
+          const fs = compile(gl.FRAGMENT_SHADER, fsSource);
+
+          glProg = gl.createProgram();
+          gl.attachShader(glProg, vs);
+          gl.attachShader(glProg, fs);
+          gl.linkProgram(glProg);
+          if (!gl.getProgramParameter(glProg, gl.LINK_STATUS)) {
+            throw new Error(gl.getProgramInfoLog(glProg) || 'Program link error');
+          }
+
+          gl.useProgram(glProg);
+
+          const buf = gl.createBuffer();
+          gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+          gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+          const posLoc = gl.getAttribLocation(glProg, 'a_pos');
+          gl.enableVertexAttribArray(posLoc);
+          gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+
+          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+          function uploadTex(unit, canvas) {
+            const t = gl.createTexture();
+            gl.activeTexture(gl.TEXTURE0 + unit);
+            gl.bindTexture(gl.TEXTURE_2D, t);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+          }
+          uploadTex(0, earthTextures.dayC);
+          uploadTex(1, earthTextures.nightC);
+          uploadTex(2, earthTextures.dataC);
+
+          const names = [
+            'u_center', 'u_radius', 'u_camRight', 'u_camUp', 'u_camFwd',
+            'u_U0', 'u_U90E', 'u_Axis', 'u_sunDir', 'u_cloudShift', 'u_showClouds', 'u_zoom',
+            'u_dayTex', 'u_nightTex', 'u_dataTex'
+          ];
+          names.forEach((n) => { glLoc[n] = gl.getUniformLocation(glProg, n); });
+          gl.uniform1i(glLoc.u_dayTex, 0);
+          gl.uniform1i(glLoc.u_nightTex, 1);
+          gl.uniform1i(glLoc.u_dataTex, 2);
+
+          gl.enable(gl.BLEND);
+          gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        } catch (err) {
+          console.warn('WebGL fallback active:', err);
+          gl = null;
+          glProg = null;
+          fallback2DCtx = globeCanvas.getContext('2d');
+        }
+      }
+
+      function renderFallback2D(basis, cam, frame) {
+        if (!fallback2DCtx) return;
+        const g = fallback2DCtx;
+        const ex = frame.earthScreen.sx;
+        const ey = frame.earthScreen.sy;
+        const r = frame.earthR_px;
+
+        g.setTransform(dpr, 0, 0, dpr, 0, 0);
+        g.clearRect(0, 0, cssW, cssH);
+
+        const halo = g.createRadialGradient(ex, ey, r * 0.94, ex, ey, r * 1.12);
+        halo.addColorStop(0, 'rgba(56, 189, 248, 0.45)');
+        halo.addColorStop(1, 'rgba(56, 189, 248, 0)');
+        g.fillStyle = halo;
+        g.beginPath(); g.arc(ex, ey, r * 1.12, 0, Math.PI * 2); g.fill();
+
+        g.save();
+        g.beginPath(); g.arc(ex, ey, r, 0, Math.PI * 2); g.clip();
+        g.fillStyle = '#0369a1';
+        g.fillRect(ex - r, ey - r, r * 2, r * 2);
+
+        g.fillStyle = '#228b22';
+        CONTINENTS.forEach((poly) => {
+          g.beginPath();
+          let started = false;
+          for (let i = 0; i < poly.length; i++) {
+            const w = latLonToWorld(poly[i][1], poly[i][0], basis);
+            const p = projectEarthOffset(w, cam, frame);
+            if (p.vz > frame.earthScreen.vz - 0.1) {
+              if (!started) { g.moveTo(p.sx, p.sy); started = true; }
+              else g.lineTo(p.sx, p.sy);
+            }
+          }
+          g.closePath();
+          g.fill();
+        });
+
+        const sunProjX = dot(basis.L, cam.right);
+        const sunProjY = -dot(basis.L, cam.up);
+        const shade = g.createLinearGradient(
+          ex - sunProjX * r, ey - sunProjY * r,
+          ex + sunProjX * r, ey + sunProjY * r
+        );
+        shade.addColorStop(0, 'rgba(2, 6, 23, 0.85)');
+        shade.addColorStop(0.46, 'rgba(234, 88, 12, 0.22)');
+        shade.addColorStop(0.62, 'rgba(255, 255, 255, 0)');
+        g.fillStyle = shade;
+        g.fillRect(ex - r, ey - r, r * 2, r * 2);
+        g.restore();
+      }
+
+      /* ======================================================================
+         8. 3D VECTOR MATH, HELIOCENTRIC ECLIPTIC ORBIT & CELESTIAL POSITIONS
+         ====================================================================== */
+      const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
+      const cross = (a, b) => ({
+        x: a.y * b.z - a.z * b.y,
+        y: a.z * b.x - a.x * b.z,
+        z: a.x * b.y - a.y * b.x
+      });
+      function normalize(v) {
+        const l = Math.hypot(v.x, v.y, v.z) || 1;
+        return { x: v.x / l, y: v.y / l, z: v.z / l };
+      }
+
+      function computeCameraBasis(azDeg, elDeg) {
+        const az = azDeg * DEG;
+        const el = Math.max(-1.55, Math.min(1.55, elDeg * DEG));
+        const cosEl = Math.cos(el);
+        const camFwd = { x: cosEl * Math.sin(az), y: Math.sin(el), z: cosEl * Math.cos(az) };
+        const worldUp = { x: 0, y: 1, z: 0 };
+        const camRight = normalize(cross(worldUp, camFwd));
+        const camUp = cross(camFwd, camRight);
+        return { right: camRight, up: camUp, fwd: camFwd };
+      }
+
+      function getEarthOrbitState(simMs) {
+        const theta = 2 * Math.PI * ((simMs - DEC_SOLSTICE_MS) / YEAR_MS);
+        const orbitDir = { x: Math.cos(theta), y: 0, z: -Math.sin(theta) };
+        const L = { x: -Math.cos(theta), y: 0, z: Math.sin(theta) };
+        const sunAzDeg = Math.atan2(L.x, L.z) * RAD;
+
+        const normTheta = ((theta % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+        let seasonLabel = '❄️ Northern Winter';
+        if (normTheta >= Math.PI * 0.25 && normTheta < Math.PI * 0.75) seasonLabel = '🌸 Northern Spring';
+        else if (normTheta >= Math.PI * 0.75 && normTheta < Math.PI * 1.25) seasonLabel = '☀️ Northern Summer';
+        else if (normTheta >= Math.PI * 1.25 && normTheta < Math.PI * 1.75) seasonLabel = '🍂 Northern Autumn';
+
+        return { theta, orbitDir, L, sunAzDeg, seasonLabel };
+      }
+
+      function computeEarthBasis(simMs) {
+        const orb = getEarthOrbitState(simMs);
+        const L = orb.L;
+        const L1 = dot(L, E1_EQ);
+        const L3 = dot(L, E3_EQ);
+        const alphaSun = Math.atan2(-L3, L1);
+
+        const d = new Date(simMs);
+        const utcHours = d.getUTCHours() + d.getUTCMinutes() / 60 + d.getUTCSeconds() / 3600 + d.getUTCMilliseconds() / 3600000;
+        const gha = ((utcHours - 12) / 24) * Math.PI * 2;
+        const earthSpin = alphaSun + gha;
+
+        const cS = Math.cos(earthSpin);
+        const sS = Math.sin(earthSpin);
+
+        const U0 = normalize({
+          x: cS * E1_EQ.x - sS * E3_EQ.x,
+          y: cS * E1_EQ.y - sS * E3_EQ.y,
+          z: cS * E1_EQ.z - sS * E3_EQ.z
+        });
+        const U90E = normalize({
+          x: -sS * E1_EQ.x - cS * E3_EQ.x,
+          y: -sS * E1_EQ.y - cS * E3_EQ.y,
+          z: -sS * E1_EQ.z - cS * E3_EQ.z
+        });
+
+        return { Axis: N_AXIS, U0, U90E, L, orb, utcHours };
+      }
+
+      function latLonToWorld(latDeg, lonDeg, basis) {
+        const lat = latDeg * DEG;
+        const lon = lonDeg * DEG;
+        const cl = Math.cos(lat);
+        const a = cl * Math.cos(lon);
+        const b = cl * Math.sin(lon);
+        const c = Math.sin(lat);
+        return {
+          x: a * basis.U0.x + b * basis.U90E.x + c * basis.Axis.x,
+          y: a * basis.U0.y + b * basis.U90E.y + c * basis.Axis.y,
+          z: a * basis.U0.z + b * basis.U90E.z + c * basis.Axis.z
+        };
+      }
+
+      function getMoonState(simMs, theta) {
+        const phase = (((simMs - REF_NEW_MOON_MS) / SYNODIC_MS) % 1 + 1) % 1;
+        const lunarDay = phase * SYNODIC_DAYS;
+        const phiMoon = theta + Math.PI + 2 * Math.PI * phase;
+        const relDir = {
+          x: Math.cos(phiMoon),
+          y: Math.sin(phiMoon) * Math.sin(MOON_INCL),
+          z: -Math.sin(phiMoon) * Math.cos(MOON_INCL)
+        };
+        const illum = Math.round(((1 - Math.cos(2 * Math.PI * phase)) * 0.5) * 100);
+        let name = 'New Moon', emoji = '🌑';
+        if (phase < 0.035 || phase >= 0.965) { name = 'New Moon'; emoji = '🌑'; }
+        else if (phase < 0.22) { name = 'Waxing Crescent'; emoji = '🌒'; }
+        else if (phase < 0.28) { name = 'First Quarter'; emoji = '🌓'; }
+        else if (phase < 0.465) { name = 'Waxing Gibbous'; emoji = '🌔'; }
+        else if (phase < 0.535) { name = 'Full Moon'; emoji = '🌕'; }
+        else if (phase < 0.72) { name = 'Waning Gibbous'; emoji = '🌖'; }
+        else if (phase < 0.78) { name = 'Last Quarter'; emoji = '🌗'; }
+        else { name = 'Waning Crescent'; emoji = '🌘'; }
+        return { relDir, phiMoon, phase, lunarDay, illum, phaseName: name, emoji };
+      }
+
+      function getIssPos(simMs) {
+        const a = (((simMs / ISS_PERIOD_MS) % 1) + 1) % 1 * Math.PI * 2;
+        const inc = 51.6 * DEG;
+        return {
+          x: ISS_ORBIT_R * Math.cos(a),
+          y: ISS_ORBIT_R * Math.sin(a) * Math.sin(inc),
+          z: -ISS_ORBIT_R * Math.sin(a) * Math.cos(inc)
+        };
+      }
+
+      function project3D(worldPt, cam, focusWorld, scalePx) {
+        const rx = worldPt.x - focusWorld.x;
+        const ry = worldPt.y - focusWorld.y;
+        const rz = worldPt.z - focusWorld.z;
+        const vx = rx * cam.right.x + ry * cam.right.y + rz * cam.right.z;
+        const vy = rx * cam.up.x + ry * cam.up.y + rz * cam.up.z;
+        const vz = rx * cam.fwd.x + ry * cam.fwd.y + rz * cam.fwd.z;
+        return { vx, vy, vz, sx: cx + vx * scalePx, sy: cy - vy * scalePx };
+      }
+
+      function computeDualScaleFrame(orb, cam) {
+        const t = Math.max(0, Math.min(1, (0.30 - state.zoom) / (0.30 - 0.14)));
+        const blend = t * t * (3 - 2 * t);
+        state.orbitBlend = blend;
+
+        const minDim = Math.min(cssW, cssH);
+        const earthR_earthMode = baseRadiusCss * state.zoom;
+        const earthR_orbitMode = Math.max(18, minDim * 0.082);
+        const earthR_px = earthR_earthMode * (1 - blend) + earthR_orbitMode * blend;
+
+        const orbitR_px_target = minDim * 0.35;
+        const orbitR_units_orbit = orbitR_px_target / Math.max(1, earthR_px);
+        const orbitR_units_earth = 3.2;
+        const orbitR_units = orbitR_units_earth * (1 - blend) + orbitR_units_orbit * blend;
+
+        const earthWorld = {
+          x: orb.orbitDir.x * orbitR_units,
+          y: 0,
+          z: orb.orbitDir.z * orbitR_units
+        };
+        const focusWorld = {
+          x: earthWorld.x * (1 - blend),
+          y: 0,
+          z: earthWorld.z * (1 - blend)
+        };
+
+        const earthScreen = project3D(earthWorld, cam, focusWorld, earthR_px);
+        const sunScreen = project3D({ x: 0, y: 0, z: 0 }, cam, focusWorld, earthR_px);
+
+        return { blend, earthR_px, orbitR_units, earthWorld, focusWorld, earthScreen, sunScreen };
+      }
+
+      function projectEarthOffset(offsetVec, cam, frame) {
+        return project3D({
+          x: frame.earthWorld.x + offsetVec.x,
+          y: frame.earthWorld.y + offsetVec.y,
+          z: frame.earthWorld.z + offsetVec.z
+        }, cam, frame.focusWorld, frame.earthR_px);
+      }
+
+      /* ======================================================================
+         9. SAFE TIMEZONE & CLOCK FORMATTING (TRY/CATCH AROUND Intl)
+         ====================================================================== */
+      function getLocalTimeParts(item, simMs) {
+        if (item.tz) {
+          try {
+            const fmt = new Intl.DateTimeFormat('en-US', {
+              timeZone: item.tz, hour: '2-digit', minute: '2-digit', hour12: false
+            });
+            const parts = fmt.formatToParts(new Date(simMs));
+            let h = 0, m = 0;
+            parts.forEach((p) => {
+              if (p.type === 'hour') h = parseInt(p.value, 10) % 24;
+              if (p.type === 'minute') m = parseInt(p.value, 10);
+            });
+            return { h, m };
+          } catch (e) { /* fallback below */ }
+        }
+        const off = item.fallbackOff !== undefined ? item.fallbackOff : Math.round((item.lon || 0) / 15);
+        const shifted = new Date(simMs + off * 3600000);
+        return { h: shifted.getUTCHours(), m: shifted.getUTCMinutes() };
+      }
+
+      function format12Hour(h, m) {
+        const ampm = h >= 12 ? 'PM' : 'AM';
+        const h12 = h % 12 === 0 ? 12 : h % 12;
+        return `${h12}:${String(m).padStart(2, '0')} ${ampm}`;
+      }
+
+      function getSunPhaseInfo(lat, lon, basis) {
+        const w = latLonToWorld(lat, lon, basis);
+        const ndl = dot(w, basis.L);
+        if (ndl > 0.14) return { icon: '☀️', label: 'Sunny Day' };
+        if (ndl > -0.10) return { icon: '🌅', label: 'Sunrise / Sunset' };
+        return { icon: '🌙', label: 'Starry Night' };
+      }
+
+      function getKidActivity(h, isWildlife) {
+        if (isWildlife) {
+          if (h >= 6 && h < 18) return '🌿 Exploring, munching, and playing in the daytime!';
+          return '🌙 Resting under the stars (or sneaking around at night)!';
+        }
+        if (h >= 6 && h < 9) return '🥞 Waking up, eating breakfast, and getting ready for the day!';
+        if (h >= 9 && h < 12) return '🎒 Learning at school or playing outside in the morning sun!';
+        if (h >= 12 && h < 14) return '🥪 Eating a yummy lunch!';
+        if (h >= 14 && h < 17) return '⚽ Playing games, reading, and having afternoon fun!';
+        if (h >= 17 && h < 20) return '🍽️ Having an evening snack or dinner with family!';
+        if (h >= 20 && h < 22) return '📖 Brushing teeth and reading a bedtime story!';
+        return '😴 Fast asleep and dreaming under the stars!';
+      }
+
+      /* ======================================================================
+         10. RENDERING: SPACE, SOLAR ORBIT, SUN, MOON, ISS, AXIS, PINS
+         ====================================================================== */
+      let hitboxes = [];
+
+      function buildMoonInfoItem(moon) {
+        return {
+          id: 'moon', name: 'The Moon',
+          country: `${moon.phaseName} • ${moon.illum}% lit • Day ${moon.lunarDay.toFixed(1)} / 29.5`,
+          flag: moon.emoji, isSpace: true,
+          fact: 'The Moon orbits Earth counter-clockwise—the same direction Earth spins and orbits the Sun! It takes 29.53 days between Full Moons and is tidally locked so the same face always points toward Earth.'
+        };
+      }
+
+      function buildSunInfoItem() {
+        return {
+          id: 'sun', name: 'The Sun', country: 'Center of our Solar System',
+          flag: '☀️', isSpace: true,
+          fact: 'The Sun is a giant glowing star! Earth zooms around it once every 365.24 days, giving us Spring, Summer, Autumn, and Winter!'
+        };
+      }
+
+      function drawSpaceBackground(timeSec) {
+        spaceCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const bg = spaceCtx.createRadialGradient(cx, cy, 40, cx, cy, Math.max(cssW, cssH) * 0.85);
+        bg.addColorStop(0, '#08132e');
+        bg.addColorStop(0.55, '#040a1c');
+        bg.addColorStop(1, '#02050f');
+        spaceCtx.fillStyle = bg;
+        spaceCtx.fillRect(0, 0, cssW, cssH);
+
+        for (let i = 0; i < STARS.length; i++) {
+          const s = STARS[i];
+          const alpha = s.a * (0.65 + 0.35 * Math.sin(timeSec * s.tw + s.ph));
+          spaceCtx.globalAlpha = alpha;
+          spaceCtx.fillStyle = s.tint;
+          spaceCtx.beginPath();
+          spaceCtx.arc(s.x * cssW, s.y * cssH, s.r, 0, Math.PI * 2);
+          spaceCtx.fill();
+        }
+        spaceCtx.globalAlpha = 1;
+      }
+
+      function drawSolarOrbitRing(cam, frame, isBackPass) {
+        const b = frame.blend;
+        if (b < 0.02) return;
+        const targetCtx = isBackPass ? spaceCtx : overlayCtx;
+        const ez = frame.earthScreen.vz;
+
+        targetCtx.save();
+        targetCtx.globalAlpha = b * (isBackPass ? 0.34 : 0.65);
+        targetCtx.strokeStyle = '#38bdf8';
+        targetCtx.lineWidth = 2;
+        if (isBackPass) targetCtx.setLineDash([6, 6]);
+
+        targetCtx.beginPath();
+        let started = false;
+        for (let i = 0; i <= 96; i++) {
+          const ang = (i / 96) * Math.PI * 2;
+          const sp = project3D({
+            x: Math.cos(ang) * frame.orbitR_units, y: 0, z: -Math.sin(ang) * frame.orbitR_units
+          }, cam, frame.focusWorld, frame.earthR_px);
+          if ((sp.vz < ez) === isBackPass) {
+            if (!started) { targetCtx.moveTo(sp.sx, sp.sy); started = true; }
+            else targetCtx.lineTo(sp.sx, sp.sy);
+          } else {
+            started = false;
+          }
+        }
+        targetCtx.stroke();
+        targetCtx.setLineDash([]);
+
+        const STATIONS = [
+          { ang: 0, label: '❄️ Dec 21' },
+          { ang: Math.PI * 0.5, label: '🌸 Mar 20' },
+          { ang: Math.PI, label: '☀️ Jun 21' },
+          { ang: Math.PI * 1.5, label: '🍂 Sep 22' }
+        ];
+        STATIONS.forEach((st) => {
+          const sp = project3D({
+            x: Math.cos(st.ang) * frame.orbitR_units, y: 0, z: -Math.sin(st.ang) * frame.orbitR_units
+          }, cam, frame.focusWorld, frame.earthR_px);
+          if ((sp.vz < ez) !== isBackPass) return;
+          targetCtx.globalAlpha = b * 0.92;
+          targetCtx.fillStyle = '#fde047';
+          targetCtx.beginPath(); targetCtx.arc(sp.sx, sp.sy, 4.5, 0, Math.PI * 2); targetCtx.fill();
+          targetCtx.font = '800 11px system-ui, sans-serif';
+          targetCtx.fillStyle = '#e0f2fe';
+          targetCtx.textAlign = 'center';
+          targetCtx.fillText(st.label, sp.sx, sp.sy - 10);
+        });
+        targetCtx.restore();
+      }
+
+      function drawSun3D(basis, cam, frame, isBackPass) {
+        const sp = frame.sunScreen;
+        const sunBehindViewer = frame.blend < 0.35 && dot(basis.L, cam.fwd) > 0.68;
+
+        if (!isBackPass) {
+          document.getElementById('sun-behind-banner').classList.toggle('hidden', !sunBehindViewer);
+          document.getElementById('orbit-scale-banner').classList.toggle('hidden', frame.blend < 0.55);
+        }
+        if (sunBehindViewer) return;
+
+        const isBehindEarth = sp.vz < frame.earthScreen.vz;
+        if (isBehindEarth !== isBackPass) return;
+
+        const targetCtx = isBackPass ? spaceCtx : overlayCtx;
+        const sunR_earthMode = Math.max(22, Math.min(54, frame.earthR_px * 0.24));
+        const sunR_orbitMode = Math.max(28, Math.min(54, Math.min(cssW, cssH) * 0.068));
+        const sunR = sunR_earthMode * (1 - frame.blend) + sunR_orbitMode * frame.blend;
+
+        targetCtx.save();
+        const corona = targetCtx.createRadialGradient(sp.sx, sp.sy, sunR * 0.45, sp.sx, sp.sy, sunR * 3.8);
+        corona.addColorStop(0, 'rgba(255, 251, 210, 0.96)');
+        corona.addColorStop(0.22, 'rgba(253, 224, 71, 0.58)');
+        corona.addColorStop(0.55, 'rgba(249, 115, 22, 0.16)');
+        corona.addColorStop(1, 'rgba(249, 115, 22, 0)');
+        targetCtx.fillStyle = corona;
+        targetCtx.beginPath(); targetCtx.arc(sp.sx, sp.sy, sunR * 3.8, 0, Math.PI * 2); targetCtx.fill();
+
+        const disc = targetCtx.createRadialGradient(sp.sx - sunR * 0.2, sp.sy - sunR * 0.2, 2, sp.sx, sp.sy, sunR);
+        disc.addColorStop(0, '#ffffff');
+        disc.addColorStop(0.65, '#fef08a');
+        disc.addColorStop(1, '#f59e0b');
+        targetCtx.fillStyle = disc;
+        targetCtx.beginPath(); targetCtx.arc(sp.sx, sp.sy, sunR, 0, Math.PI * 2); targetCtx.fill();
+
+        targetCtx.font = '800 11.5px system-ui, sans-serif';
+        targetCtx.fillStyle = '#fef08a';
+        targetCtx.textAlign = 'center';
+        targetCtx.fillText('☀️ The Sun', sp.sx, sp.sy + sunR + 16);
+        targetCtx.restore();
+
+        if (!isBackPass || Math.hypot(sp.sx - frame.earthScreen.sx, sp.sy - frame.earthScreen.sy) > frame.earthR_px) {
+          hitboxes.push({
+            item: buildSunInfoItem(),
+            x1: sp.sx - sunR, y1: sp.sy - sunR, x2: sp.sx + sunR, y2: sp.sy + sunR + 18
+          });
+        }
+      }
+
+      function drawSunlightRays(basis, cam, frame) {
+        if (!state.showRays || state.zoom > 2.2) return;
+        if (frame.blend < 0.35 && Math.abs(dot(basis.L, cam.fwd)) > 0.72) return;
+
+        const ex = frame.earthScreen.sx, ey = frame.earthScreen.sy;
+        const sx = frame.sunScreen.sx, sy = frame.sunScreen.sy;
+        const dx = sx - ex, dy = sy - ey;
+        const dist = Math.hypot(dx, dy);
+        if (dist < frame.earthR_px * 1.35) return;
+
+        const ux = dx / dist, uy = dy / dist;
+        const px = -uy, py = ux;
+
+        overlayCtx.save();
+        overlayCtx.globalAlpha = 0.28 * Math.min(1, (2.2 - state.zoom) / 0.8);
+        overlayCtx.strokeStyle = '#fde047';
+        overlayCtx.lineWidth = 1.6;
+        overlayCtx.setLineDash([7, 7]);
+
+        const rayStartD = Math.min(dist * 0.75, frame.earthR_px * 2.55);
+        const rayEndD = frame.earthR_px * 1.15;
+
+        for (let i = -2; i <= 2; i++) {
+          const off = i * frame.earthR_px * 0.4;
+          const x1 = ex + ux * rayStartD + px * off;
+          const y1 = ey + uy * rayStartD + py * off;
+          const x2 = ex + ux * rayEndD + px * off;
+          const y2 = ey + uy * rayEndD + py * off;
+
+          overlayCtx.beginPath(); overlayCtx.moveTo(x1, y1); overlayCtx.lineTo(x2, y2); overlayCtx.stroke();
+
+          const ang = Math.atan2(y2 - y1, x2 - x1);
+          overlayCtx.save();
+          overlayCtx.setLineDash([]);
+          overlayCtx.translate(x2, y2);
+          overlayCtx.rotate(ang);
+          overlayCtx.fillStyle = '#fde047';
+          overlayCtx.beginPath();
+          overlayCtx.moveTo(0, 0); overlayCtx.lineTo(-7, -3.8); overlayCtx.lineTo(-7, 3.8);
+          overlayCtx.closePath(); overlayCtx.fill();
+          overlayCtx.restore();
+        }
+        overlayCtx.restore();
+      }
+
+      function drawTiltedAxis(basis, cam, frame, isBackPass) {
+        if (state.zoom > 2.6) return;
+        const alpha = Math.min(1, (2.6 - state.zoom) / 0.7);
+        const targetCtx = isBackPass ? spaceCtx : overlayCtx;
+        const poleLen = frame.blend > 0.4 ? 1.55 : 1.38;
+        const ez = frame.earthScreen.vz;
+
+        const nStart = projectEarthOffset(basis.Axis, cam, frame);
+        const nEnd = projectEarthOffset({ x: basis.Axis.x * poleLen, y: basis.Axis.y * poleLen, z: basis.Axis.z * poleLen }, cam, frame);
+        const sStart = projectEarthOffset({ x: -basis.Axis.x, y: -basis.Axis.y, z: -basis.Axis.z }, cam, frame);
+        const sEnd = projectEarthOffset({ x: -basis.Axis.x * poleLen, y: -basis.Axis.y * poleLen, z: -basis.Axis.z * poleLen }, cam, frame);
+
+        function drawRod(st, en, label, color) {
+          if ((st.vz < ez) !== isBackPass) return;
+          targetCtx.save();
+          targetCtx.globalAlpha = alpha;
+          targetCtx.strokeStyle = color;
+          targetCtx.lineWidth = 3;
+          targetCtx.lineCap = 'round';
+          targetCtx.beginPath(); targetCtx.moveTo(st.sx, st.sy); targetCtx.lineTo(en.sx, en.sy); targetCtx.stroke();
+
+          targetCtx.fillStyle = color;
+          targetCtx.beginPath(); targetCtx.arc(en.sx, en.sy, 9.5, 0, Math.PI * 2); targetCtx.fill();
+          targetCtx.strokeStyle = '#0f172a';
+          targetCtx.lineWidth = 1.6;
+          targetCtx.stroke();
+
+          targetCtx.fillStyle = '#0f172a';
+          targetCtx.font = '900 10.5px system-ui, sans-serif';
+          targetCtx.textAlign = 'center';
+          targetCtx.textBaseline = 'middle';
+          targetCtx.fillText(label, en.sx, en.sy + 0.5);
+          targetCtx.restore();
+        }
+
+        drawRod(nStart, nEnd, 'N', '#38bdf8');
+        drawRod(sStart, sEnd, 'S', '#f472b6');
+
+        if (!isBackPass && Math.abs(state.camEl) < 60) {
+          overlayCtx.save();
+          overlayCtx.globalAlpha = alpha * 0.85;
+          overlayCtx.font = '800 10px system-ui, sans-serif';
+          overlayCtx.fillStyle = '#bae6fd';
+          overlayCtx.textAlign = 'left';
+          overlayCtx.fillText('★ Polaris (23.4°)', nEnd.sx + 13, nEnd.sy + 3);
+          overlayCtx.restore();
+        }
+      }
+
+      function drawMoonAndISS(basis, cam, frame, isBackPass) {
+        if (state.zoom > 2.2) return;
+        const alpha = Math.min(1, (2.2 - state.zoom) / 0.65);
+        const targetCtx = isBackPass ? spaceCtx : overlayCtx;
+        const ez = frame.earthScreen.vz;
+        const moon = getMoonState(state.simMs, basis.orb.theta);
+
+        if (state.showOrbit) {
+          targetCtx.save();
+          targetCtx.globalAlpha = alpha * (isBackPass ? 0.25 : 0.48);
+          targetCtx.strokeStyle = '#cbd5e1';
+          targetCtx.lineWidth = 1.3;
+          if (isBackPass) targetCtx.setLineDash([5, 6]);
+          targetCtx.beginPath();
+          let started = false;
+          for (let i = 0; i <= 64; i++) {
+            const phi = (i / 64) * Math.PI * 2;
+            const p = projectEarthOffset({
+              x: MOON_ORBIT_R * Math.cos(phi),
+              y: MOON_ORBIT_R * Math.sin(phi) * Math.sin(MOON_INCL),
+              z: -MOON_ORBIT_R * Math.sin(phi) * Math.cos(MOON_INCL)
+            }, cam, frame);
+            if ((p.vz < ez) === isBackPass) {
+              if (!started) { targetCtx.moveTo(p.sx, p.sy); started = true; }
+              else targetCtx.lineTo(p.sx, p.sy);
+            } else {
+              started = false;
+            }
+          }
+          targetCtx.stroke();
+          targetCtx.setLineDash([]);
+
+          // Glowing 20° prograde motion trail
+          const trailSteps = 10;
+          const trailArc = 20 * DEG;
+          for (let i = 0; i < trailSteps; i++) {
+            const t0 = i / trailSteps, t1 = (i + 1) / trailSteps;
+            const a0 = moon.phiMoon - trailArc * (1 - t0);
+            const a1 = moon.phiMoon - trailArc * (1 - t1);
+            const p0 = projectEarthOffset({
+              x: MOON_ORBIT_R * Math.cos(a0),
+              y: MOON_ORBIT_R * Math.sin(a0) * Math.sin(MOON_INCL),
+              z: -MOON_ORBIT_R * Math.sin(a0) * Math.cos(MOON_INCL)
+            }, cam, frame);
+            const p1 = projectEarthOffset({
+              x: MOON_ORBIT_R * Math.cos(a1),
+              y: MOON_ORBIT_R * Math.sin(a1) * Math.sin(MOON_INCL),
+              z: -MOON_ORBIT_R * Math.sin(a1) * Math.cos(MOON_INCL)
+            }, cam, frame);
+            if ((p1.vz < ez) === isBackPass) {
+              targetCtx.globalAlpha = alpha * t1 * 0.8;
+              targetCtx.strokeStyle = '#7dd3fc';
+              targetCtx.lineWidth = 1.4 + t1 * 2.2;
+              targetCtx.beginPath(); targetCtx.moveTo(p0.sx, p0.sy); targetCtx.lineTo(p1.sx, p1.sy); targetCtx.stroke();
+            }
+          }
+          targetCtx.restore();
+        }
+
+        // Tidally Locked 3D Moon
+        const mp = projectEarthOffset({
+          x: moon.relDir.x * MOON_ORBIT_R,
+          y: moon.relDir.y * MOON_ORBIT_R,
+          z: moon.relDir.z * MOON_ORBIT_R
+        }, cam, frame);
+
+        if ((mp.vz < ez) === isBackPass) {
+          const moonR = Math.max(7, Math.min(24, frame.earthR_px * 0.24));
+          targetCtx.save();
+          targetCtx.globalAlpha = alpha;
+
+          targetCtx.fillStyle = '#16243d';
+          targetCtx.beginPath(); targetCtx.arc(mp.sx, mp.sy, moonR, 0, Math.PI * 2); targetCtx.fill();
+
+          const sunVx = dot(basis.L, cam.right);
+          const sunVy = dot(basis.L, cam.up);
+          const sunVz = dot(basis.L, cam.fwd);
+          const sunAng = Math.atan2(-sunVy, sunVx);
+
+          targetCtx.save();
+          targetCtx.translate(mp.sx, mp.sy);
+          targetCtx.beginPath(); targetCtx.arc(0, 0, moonR, 0, Math.PI * 2); targetCtx.clip();
+
+          targetCtx.rotate(sunAng);
+          targetCtx.fillStyle = '#e5e7eb';
+          targetCtx.beginPath(); targetCtx.arc(0, 0, moonR, -Math.PI * 0.5, Math.PI * 0.5); targetCtx.fill();
+          const termRx = Math.abs(sunVz) * moonR;
+          targetCtx.fillStyle = sunVz >= 0 ? '#e5e7eb' : '#16243d';
+          targetCtx.beginPath(); targetCtx.ellipse(0, 0, termRx, moonR, 0, 0, Math.PI * 2); targetCtx.fill();
+          targetCtx.rotate(-sunAng);
+
+          // Tidally locked lunar maria
+          const toEarth = normalize({ x: -moon.relDir.x, y: -moon.relDir.y, z: -moon.relDir.z });
+          const moonNorth = { x: 0, y: 1, z: 0 };
+          const moonEast = normalize(cross(moonNorth, toEarth));
+          [
+            { lon: -22, lat: 18, r: 0.24, col: 'rgba(51, 65, 85, 0.42)' },
+            { lon: -16, lat: 34, r: 0.20, col: 'rgba(51, 65, 85, 0.45)' },
+            { lon: 18,  lat: 26, r: 0.17, col: 'rgba(51, 65, 85, 0.44)' },
+            { lon: 28,  lat: 8,  r: 0.19, col: 'rgba(51, 65, 85, 0.46)' }
+          ].forEach((m) => {
+            const la = m.lat * DEG, lo = m.lon * DEG, cl = Math.cos(la);
+            const fN = {
+              x: cl * Math.cos(lo) * toEarth.x + cl * Math.sin(lo) * moonEast.x + Math.sin(la) * moonNorth.x,
+              y: cl * Math.cos(lo) * toEarth.y + cl * Math.sin(lo) * moonEast.y + Math.sin(la) * moonNorth.y,
+              z: cl * Math.cos(lo) * toEarth.z + cl * Math.sin(lo) * moonEast.z + Math.sin(la) * moonNorth.z
+            };
+            const fz = dot(fN, cam.fwd);
+            if (fz > 0.05) {
+              targetCtx.fillStyle = m.col;
+              targetCtx.beginPath();
+              targetCtx.arc(dot(fN, cam.right) * moonR, -dot(fN, cam.up) * moonR, moonR * m.r * Math.max(0.5, fz), 0, Math.PI * 2);
+              targetCtx.fill();
+            }
+          });
+          targetCtx.restore();
+
+          targetCtx.strokeStyle = 'rgba(226, 232, 240, 0.52)';
+          targetCtx.lineWidth = 1.1;
+          targetCtx.beginPath(); targetCtx.arc(mp.sx, mp.sy, moonR, 0, Math.PI * 2); targetCtx.stroke();
+
+          if (frame.blend < 0.7) {
+            targetCtx.font = '800 10.5px system-ui, sans-serif';
+            targetCtx.fillStyle = '#f8fafc';
+            targetCtx.textAlign = 'center';
+            targetCtx.fillText(`${moon.emoji} Moon`, mp.sx, mp.sy + moonR + 13);
+          }
+          targetCtx.restore();
+
+          if (!isBackPass || Math.hypot(mp.sx - frame.earthScreen.sx, mp.sy - frame.earthScreen.sy) > frame.earthR_px) {
+            hitboxes.push({
+              item: buildMoonInfoItem(moon),
+              x1: mp.sx - moonR - 10, y1: mp.sy - moonR - 10, x2: mp.sx + moonR + 10, y2: mp.sy + moonR + 18
+            });
+          }
+        }
+
+        // ISS
+        if (frame.blend < 0.55) {
+          const issP = projectEarthOffset(getIssPos(state.simMs), cam, frame);
+          if ((issP.vz < ez) === isBackPass) {
+            targetCtx.save();
+            targetCtx.globalAlpha = alpha * (1 - frame.blend * 1.6);
+            targetCtx.font = '15px sans-serif';
+            targetCtx.textAlign = 'center';
+            targetCtx.textBaseline = 'middle';
+            targetCtx.fillText('🛰️', issP.sx, issP.sy);
+            targetCtx.font = '800 10px system-ui, sans-serif';
+            targetCtx.fillStyle = '#bae6fd';
+            targetCtx.fillText('ISS', issP.sx, issP.sy - 13);
+            targetCtx.restore();
+
+            if (!isBackPass || Math.hypot(issP.sx - frame.earthScreen.sx, issP.sy - frame.earthScreen.sy) > frame.earthR_px) {
+              hitboxes.push({
+                item: { id: 'iss', name: 'Space Station (ISS)', country: 'Low Earth Orbit', flag: '🛰️', isSpace: true, fact: 'Astronauts on the ISS orbit Earth every 93 minutes—seeing 16 sunrises and sunsets every day!' },
+                x1: issP.sx - 16, y1: issP.sy - 18, x2: issP.sx + 16, y2: issP.sy + 14
+              });
+            }
+          }
+        }
+      }
+
+      function drawTimeZones(basis, cam, frame) {
+        if (!state.showZones || frame.blend > 0.45) return;
+        const ez = frame.earthScreen.vz;
+        overlayCtx.save();
+        overlayCtx.globalAlpha = 1 - frame.blend * 2;
+        for (let h = -12; h < 12; h++) {
+          const lon = h * 15;
+          const isPrime = h === 0;
+          const isDateLine = h === -12;
+
+          overlayCtx.strokeStyle = isPrime ? 'rgba(250, 204, 21, 0.85)'
+            : isDateLine ? 'rgba(244, 114, 182, 0.72)'
+            : 'rgba(186, 230, 253, 0.22)';
+          overlayCtx.lineWidth = isPrime ? 2.2 : isDateLine ? 1.8 : 1;
+          overlayCtx.setLineDash(isDateLine ? [5, 5] : []);
+
+          overlayCtx.beginPath();
+          let drawing = false;
+          for (let lat = -82; lat <= 82; lat += 6) {
+            const p = projectEarthOffset(latLonToWorld(lat, lon, basis), cam, frame);
+            if (p.vz > ez + 0.02) {
+              if (!drawing) { overlayCtx.moveTo(p.sx, p.sy); drawing = true; }
+              else overlayCtx.lineTo(p.sx, p.sy);
+            } else {
+              drawing = false;
+            }
+          }
+          overlayCtx.stroke();
+
+          if (state.zoom >= 0.75) {
+            const lp = projectEarthOffset(latLonToWorld(0, lon, basis), cam, frame);
+            if (lp.vz > ez + 0.25) {
+              overlayCtx.font = isPrime ? '900 10px system-ui, sans-serif' : '700 9px system-ui, sans-serif';
+              overlayCtx.fillStyle = isPrime ? '#fde047' : 'rgba(186, 230, 253, 0.75)';
+              overlayCtx.textAlign = 'center';
+              overlayCtx.fillText(h === 0 ? 'UTC 0' : (h > 0 ? `+${h}` : `${h}`), lp.sx, lp.sy - 4);
+            }
+          }
+        }
+        overlayCtx.setLineDash([]);
+        overlayCtx.restore();
+      }
+
+      function drawVectorCoastlines(basis, cam, frame) {
+        if (state.zoom < 2.2) return;
+        const ez = frame.earthScreen.vz;
+        const alpha = Math.min(0.65, (state.zoom - 2.2) * 0.25);
+        overlayCtx.save();
+        overlayCtx.strokeStyle = `rgba(224, 242, 254, ${alpha})`;
+        overlayCtx.lineWidth = 1.25;
+        CONTINENTS.forEach((poly) => {
+          overlayCtx.beginPath();
+          let drawing = false;
+          for (let i = 0; i < poly.length; i++) {
+            const p = projectEarthOffset(latLonToWorld(poly[i][1], poly[i][0], basis), cam, frame);
+            if (p.vz > ez + 0.02) {
+              if (!drawing) { overlayCtx.moveTo(p.sx, p.sy); drawing = true; }
+              else overlayCtx.lineTo(p.sx, p.sy);
+            } else {
+              drawing = false;
+            }
+          }
+          overlayCtx.stroke();
+        });
+        overlayCtx.restore();
+      }
+
+      function drawSubsolarMarker(basis, cam, frame) {
+        if (!state.showNoon || frame.blend > 0.45) return;
+        const sp = projectEarthOffset(basis.L, cam, frame);
+        const relVz = sp.vz - frame.earthScreen.vz;
+        if (relVz < 0.12) return;
+        overlayCtx.save();
+        overlayCtx.globalAlpha = Math.min(1, (relVz - 0.12) / 0.25) * (1 - frame.blend * 2);
+        overlayCtx.strokeStyle = '#fde047';
+        overlayCtx.lineWidth = 2;
+        overlayCtx.beginPath(); overlayCtx.arc(sp.sx, sp.sy, 9, 0, Math.PI * 2); overlayCtx.stroke();
+        overlayCtx.fillStyle = '#fef08a';
+        overlayCtx.beginPath(); overlayCtx.arc(sp.sx, sp.sy, 3, 0, Math.PI * 2); overlayCtx.fill();
+        overlayCtx.font = '800 10px system-ui, sans-serif';
+        overlayCtx.fillStyle = '#fef08a';
+        overlayCtx.textAlign = 'center';
+        overlayCtx.fillText('🎯 High Noon', sp.sx, sp.sy + 19);
+        overlayCtx.restore();
+      }
+
+      function drawLabelsAndPins(basis, cam, frame) {
+        if (frame.blend > 0.4) return;
+        const ez = frame.earthScreen.vz;
+
+        if (state.zoom >= 0.65 && state.zoom <= 3.6) {
+          overlayCtx.save();
+          overlayCtx.textAlign = 'center';
+          REGION_LABELS.forEach((r) => {
+            const p = projectEarthOffset(latLonToWorld(r.lat, r.lon, basis), cam, frame);
+            if (p.vz < ez + 0.25) return;
+            overlayCtx.font = r.ocean ? 'italic 700 10px system-ui, sans-serif' : '800 10.5px system-ui, sans-serif';
+            overlayCtx.fillStyle = r.ocean ? 'rgba(125, 211, 252, 0.55)' : 'rgba(248, 250, 252, 0.68)';
+            overlayCtx.fillText(r.name, p.sx, p.sy);
+          });
+          overlayCtx.restore();
+        }
+
+        const placedBoxes = [];
+        const list = state.customPin ? [state.customPin, ...ALL_ITEMS] : ALL_ITEMS;
+
+        list.forEach((item) => {
+          if (item.minZoom && state.zoom < item.minZoom) return;
+          if (!item.featured && !item.isCustom && state.zoom < 0.62) return;
+
+          const w = latLonToWorld(item.lat, item.lon, basis);
+          const p = projectEarthOffset(w, cam, frame);
+          if (p.vz < ez + 0.14) return;
+
+          // Pulsing Golden Guide Halo for Detective Hint Tier 3
+          if (detective.active && detective.guideCityId === item.id) {
+            const pulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.008);
+            overlayCtx.save();
+            overlayCtx.strokeStyle = `rgba(253, 224, 71, ${0.45 + 0.55 * pulse})`;
+            overlayCtx.lineWidth = 3;
+            overlayCtx.beginPath();
+            overlayCtx.arc(p.sx, p.sy, 14 + pulse * 10, 0, Math.PI * 2);
+            overlayCtx.stroke();
+            overlayCtx.restore();
+          }
+
+          const isSelected = state.selectedItem && state.selectedItem.id === item.id;
+          const isCompared = state.compareItem && state.compareItem.id === item.id;
+          const phase = getSunPhaseInfo(item.lat, item.lon, basis);
+
+          // Pin dot
+          overlayCtx.save();
+          overlayCtx.fillStyle = isSelected ? '#38bdf8' : isCompared ? '#34d399' : item.featured ? '#fde047' : '#ffffff';
+          overlayCtx.beginPath();
+          overlayCtx.arc(p.sx, p.sy, item.featured || isSelected ? 5.2 : 3.8, 0, Math.PI * 2);
+          overlayCtx.fill();
+          overlayCtx.strokeStyle = '#0f172a';
+          overlayCtx.lineWidth = 1.6;
+          overlayCtx.stroke();
+
+          // Collision-avoided label pill
+          const label = `${item.flag || '📍'} ${item.name} ${phase.icon}`;
+          overlayCtx.font = item.featured || isSelected ? '800 11.5px system-ui, sans-serif' : '700 10.5px system-ui, sans-serif';
+          const tw = overlayCtx.measureText(label).width;
+          const bw = tw + 12;
+          const bh = 20;
+          const bx = p.sx - bw * 0.5;
+          const by = p.sy - bh - 7;
+
+          const overlaps = !isSelected && !isCompared && !item.featured && placedBoxes.some((b) =>
+            !(bx + bw + 3 < b.x || bx > b.x + b.w + 3 || by + bh + 3 < b.y || by > b.y + b.h + 3)
+          );
+
+          if (!overlaps) {
+            placedBoxes.push({ x: bx, y: by, w: bw, h: bh });
+            overlayCtx.fillStyle = isSelected ? 'rgba(2, 132, 199, 0.92)'
+              : item.featured ? 'rgba(15, 23, 42, 0.88)'
+              : 'rgba(15, 23, 42, 0.74)';
+            overlayCtx.strokeStyle = isSelected ? '#7dd3fc'
+              : item.featured ? 'rgba(250, 204, 21, 0.72)'
+              : 'rgba(148, 163, 184, 0.35)';
+            overlayCtx.lineWidth = 1.2;
+            overlayCtx.beginPath();
+            overlayCtx.roundRect(bx, by, bw, bh, 8);
+            overlayCtx.fill();
+            overlayCtx.stroke();
+
+            overlayCtx.fillStyle = '#f8fafc';
+            overlayCtx.textAlign = 'center';
+            overlayCtx.textBaseline = 'middle';
+            overlayCtx.fillText(label, p.sx, by + bh * 0.5 + 0.5);
+
+            hitboxes.push({ item, x1: bx, y1: by, x2: bx + bw, y2: p.sy + 10 });
+          } else {
+            hitboxes.push({ item, x1: p.sx - 12, y1: p.sy - 12, x2: p.sx + 12, y2: p.sy + 12 });
+          }
+          overlayCtx.restore();
+        });
+      }
+
+      /* ======================================================================
+         11. HUD WIDGETS: MINI MOON, MINI ORBIT TRACKER, ANALOG CLOCK, INFO CARD
+         ====================================================================== */
+      function drawMiniMoon(moon) {
+        const c = document.getElementById('mini-moon');
+        const g = c.getContext('2d');
+        const r = 9;
+        g.clearRect(0, 0, 22, 22);
+        g.fillStyle = '#1e293b';
+        g.beginPath(); g.arc(11, 11, r, 0, Math.PI * 2); g.fill();
+
+        g.save();
+        g.beginPath(); g.arc(11, 11, r, 0, Math.PI * 2); g.clip();
+        const waxing = moon.phase <= 0.5;
+        g.fillStyle = '#f8fafc';
+        g.beginPath();
+        g.arc(11, 11, r, waxing ? -Math.PI * 0.5 : Math.PI * 0.5, waxing ? Math.PI * 0.5 : Math.PI * 1.5);
+        g.fill();
+
+        const cosP = Math.cos(moon.phase * Math.PI * 2);
+        g.fillStyle = cosP < 0 ? '#f8fafc' : '#1e293b';
+        g.beginPath();
+        g.ellipse(11, 11, Math.abs(cosP) * r, r, 0, 0, Math.PI * 2);
+        g.fill();
+        g.restore();
+
+        document.getElementById('moon-pill-text').textContent =
+          `${moon.emoji} ${moon.phaseName} • ${moon.illum}% • Day ${moon.lunarDay.toFixed(1)}/29.5`;
+      }
+
+      function drawMiniOrbitTracker(orb) {
+        const c = document.getElementById('mini-orbit-canvas');
+        const g = c.getContext('2d');
+        const mid = 50, R = 34;
+        g.clearRect(0, 0, 100, 100);
+
+        g.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+        g.lineWidth = 1.5;
+        g.beginPath(); g.arc(mid, mid, R, 0, Math.PI * 2); g.stroke();
+
+        // Sun at center
+        g.fillStyle = '#fde047';
+        g.beginPath(); g.arc(mid, mid, 7, 0, Math.PI * 2); g.fill();
+
+        // Season dots
+        g.font = '700 8px system-ui, sans-serif';
+        g.fillStyle = '#94a3b8';
+        g.textAlign = 'center';
+        g.fillText('Mar', mid, mid - R - 4);
+        g.fillText('Sep', mid, mid + R + 10);
+        g.fillText('Jun', mid - R - 9, mid + 3);
+        g.fillText('Dec', mid + R + 9, mid + 3);
+
+        // Earth position
+        const ex = mid + Math.cos(orb.theta) * R;
+        const ey = mid - Math.sin(orb.theta) * R;
+        g.fillStyle = '#38bdf8';
+        g.beginPath(); g.arc(ex, ey, 5, 0, Math.PI * 2); g.fill();
+        g.strokeStyle = '#ffffff';
+        g.lineWidth = 1.2;
+        g.stroke();
+
+        document.getElementById('mini-orbit-sub').textContent =
+          state.orbitBlend > 0.5 ? 'Tap for Earth View' : 'Tap for Solar Orbit';
+      }
+
+      function drawAnalogClock(h, m) {
+        const c = document.getElementById('analog-clock');
+        const g = c.getContext('2d');
+        const mid = 38, r = 34;
+        g.clearRect(0, 0, 76, 76);
+
+        g.fillStyle = '#0f172a';
+        g.beginPath(); g.arc(mid, mid, r, 0, Math.PI * 2); g.fill();
+        g.strokeStyle = '#38bdf8';
+        g.lineWidth = 2.5;
+        g.stroke();
+
+        for (let i = 0; i < 12; i++) {
+          const a = (i / 12) * Math.PI * 2 - Math.PI * 0.5;
+          const r1 = i % 3 === 0 ? r - 7 : r - 4;
+          g.strokeStyle = i % 3 === 0 ? '#fde047' : '#64748b';
+          g.lineWidth = i % 3 === 0 ? 2 : 1.2;
+          g.beginPath();
+          g.moveTo(mid + Math.cos(a) * r1, mid + Math.sin(a) * r1);
+          g.lineTo(mid + Math.cos(a) * (r - 2), mid + Math.sin(a) * (r - 2));
+          g.stroke();
+        }
+
+        // Hour hand
+        const hAng = (((h % 12) + m / 60) / 12) * Math.PI * 2 - Math.PI * 0.5;
+        g.strokeStyle = '#f8fafc';
+        g.lineWidth = 3.2;
+        g.lineCap = 'round';
+        g.beginPath(); g.moveTo(mid, mid); g.lineTo(mid + Math.cos(hAng) * 18, mid + Math.sin(hAng) * 18); g.stroke();
+
+        // Minute hand
+        const mAng = (m / 60) * Math.PI * 2 - Math.PI * 0.5;
+        g.strokeStyle = '#38bdf8';
+        g.lineWidth = 2.2;
+        g.beginPath(); g.moveTo(mid, mid); g.lineTo(mid + Math.cos(mAng) * 26, mid + Math.sin(mAng) * 26); g.stroke();
+
+        g.fillStyle = '#fde047';
+        g.beginPath(); g.arc(mid, mid, 3, 0, Math.PI * 2); g.fill();
+      }
+
+      function updateInfoCard(basis) {
+        const item = state.selectedItem;
+        const card = document.getElementById('info-card');
+        if (!item) { card.classList.add('hidden'); return; }
+        card.classList.remove('hidden');
+
+        document.getElementById('card-title').textContent = `${item.flag || '📍'} ${item.name}`;
+        document.getElementById('card-sub').textContent = item.country || 'Earth';
+        document.getElementById('card-fact').textContent = item.fact || '';
+
+        const clockRow = document.getElementById('card-clock-row');
+        const actBox = document.getElementById('card-activity');
+        const zoomBtn = document.getElementById('card-zoom-btn');
+        const compBtn = document.getElementById('card-compare-btn');
+        const compBox = document.getElementById('card-compare-box');
+
+        if (item.isSpace) {
+          clockRow.classList.add('hidden');
+          actBox.classList.add('hidden');
+          zoomBtn.classList.add('hidden');
+          compBtn.classList.add('hidden');
+          compBox.classList.add('hidden');
+          return;
+        }
+
+        clockRow.classList.remove('hidden');
+        actBox.classList.remove('hidden');
+        zoomBtn.classList.remove('hidden');
+        compBtn.classList.remove('hidden');
+
+        const { h, m } = getLocalTimeParts(item, state.simMs);
+        drawAnalogClock(h, m);
+        document.getElementById('card-digital').textContent = format12Hour(h, m);
+        const phase = getSunPhaseInfo(item.lat, item.lon, basis);
+        document.getElementById('card-phase').textContent = `${phase.icon} ${phase.label}`;
+        actBox.textContent = getKidActivity(h, item.isWildlife);
+
+        if (state.compareItem) {
+          const c2 = state.compareItem;
+          const t2 = getLocalTimeParts(c2, state.simMs);
+          const p2 = getSunPhaseInfo(c2.lat, c2.lon, basis);
+          let diff = (t2.h + t2.m / 60) - (h + m / 60);
+          if (diff > 12) diff -= 24;
+          if (diff < -12) diff += 24;
+          const diffStr = Math.abs(diff) < 0.05 ? 'Same time!'
+            : `${c2.name} is ${Math.abs(diff).toFixed(1).replace('.0', '')}h ${diff > 0 ? 'ahead' : 'behind'}`;
+          compBox.innerHTML = `<strong>⚖️ Comparing with ${c2.flag} ${c2.name}:</strong><br/>
+            🕒 ${format12Hour(t2.h, t2.m)} (${p2.icon} ${p2.label})<br/>
+            ↔️ ${diffStr}`;
+          compBox.classList.remove('hidden');
+        } else if (state.waitingCompare) {
+          compBox.innerHTML = '👆 Now tap a second city on the globe or top bar to compare!';
+          compBox.classList.remove('hidden');
+        } else {
+          compBox.classList.add('hidden');
+        }
+      }
+
+      function updateTimeHUD() {
+        const d = new Date(state.simMs);
+        const hh = String(d.getUTCHours()).padStart(2, '0');
+        const mm = String(d.getUTCMinutes()).padStart(2, '0');
+        document.getElementById('utc-pill').textContent = `UTC ${hh}:${mm}`;
+
+        const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        document.getElementById('date-text').textContent = `${months[d.getUTCMonth()]} ${d.getUTCDate()}`;
+
+        const sliderVal = d.getUTCHours() * 60 + d.getUTCMinutes();
+        document.getElementById('time-slider').value = String(sliderVal);
+
+        const orb = getEarthOrbitState(state.simMs);
+        document.getElementById('season-pill').textContent = orb.seasonLabel;
+        drawMiniMoon(getMoonState(state.simMs, orb.theta));
+        drawMiniOrbitTracker(orb);
+
+        // Scale Ruler
+        const kmPerPx = (EARTH_RADIUS_KM / Math.max(1, baseRadiusCss * state.zoom));
+        const barKm = Math.round(kmPerPx * 90);
+        document.getElementById('scale-km-text').textContent =
+          state.orbitBlend > 0.5 ? 'Solar Orbit' : `${barKm.toLocaleString()} km`;
+
+        let tier = '🌍 Earth';
+        if (state.zoom < 0.28) tier = '☀️ Solar Orbit';
+        else if (state.zoom >= 8.0) tier = '🏙️ Close-Up';
+        else if (state.zoom >= 4.0) tier = '🏞️ Countries';
+        else if (state.zoom >= 2.0) tier = '🗺️ Continents';
+        document.getElementById('scale-tier-name').textContent = tier;
+        document.getElementById('zoom-readout').textContent = `Zoom ${state.zoom.toFixed(1)}×`;
+
+        const norm = (Math.log(Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, state.zoom))) - LOG_MIN) / (LOG_MAX - LOG_MIN);
+        document.getElementById('zoom-slider').value = String(Math.round(norm * 1000));
+      }
+
+      let toastTimer = null;
+      function showToast(msg) {
+        const el = document.getElementById('toast-banner');
+        el.textContent = msg;
+        el.classList.remove('hidden');
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.add('hidden'), 2400);
+      }
+
+      /* ======================================================================
+         12. INTERACTION, CAMERA GLIDE & RESET
+         ====================================================================== */
+      function setPlayMode(mode) {
+        state.playMode = mode;
+        ['pause', 'day', 'fast', 'month', 'year'].forEach((m) => {
+          document.getElementById(`play-${m}`).classList.toggle('active', m === mode);
+        });
+      }
+
+      function flyToItem(item, desiredZoom) {
+        const basis = computeEarthBasis(state.simMs);
+        const w = latLonToWorld(item.lat, item.lon, basis);
+        state.targetAz = Math.atan2(w.x, w.z) * RAD;
+        state.targetEl = Math.asin(Math.max(-1, Math.min(1, w.y))) * RAD;
+        if (desiredZoom !== undefined) {
+          state.targetZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, desiredZoom));
+        }
+      }
+
+      function selectItem(item) {
+        if (state.waitingCompare && state.selectedItem && !item.isSpace) {
+          state.compareItem = item;
+          state.waitingCompare = false;
+        } else {
+          state.selectedItem = item;
+          state.compareItem = null;
+          state.waitingCompare = false;
+        }
+        if (detective.active && !item.isSpace) {
+          onDetectiveItemTap(item);
+        }
+      }
+
+      function resetAll() {
+        state.simMs = Date.now();
+        state.season = 'today';
+        setPlayMode('pause');
+        const orb = getEarthOrbitState(state.simMs);
+        state.targetAz = orb.sunAzDeg - 90;
+        state.targetEl = 0;
+        state.targetZoom = 1.0;
+        state.selectedItem = null;
+        state.compareItem = null;
+        state.waitingCompare = false;
+        state.customPin = null;
+        state.showZones = true;
+        state.showRays = true;
+        state.showNoon = true;
+        state.showOrbit = true;
+        state.showClouds = true;
+
+        document.getElementById('tog-zones').classList.add('active');
+        document.getElementById('tog-rays').classList.add('active');
+        document.getElementById('tog-noon').classList.add('active');
+        document.getElementById('tog-orbit').classList.add('active');
+        document.getElementById('tog-clouds').classList.add('active');
+        document.querySelectorAll('[data-season]').forEach((b) => b.classList.toggle('active', b.dataset.season === 'today'));
+        document.getElementById('info-card').classList.add('hidden');
+        document.getElementById('facts-modal').classList.add('hidden');
+        showToast('✨ Reset back to starting point!');
+      }
+
+      function setupEvents() {
+        window.addEventListener('resize', resizeCanvases);
+
+        // Pointer drag & tap on overlay canvas
+        let dragging = false, dragMoved = false, lastX = 0, lastY = 0;
+
+        overlayCanvas.addEventListener('pointerdown', (e) => {
+          dragging = true;
+          dragMoved = false;
+          lastX = e.clientX;
+          lastY = e.clientY;
+          overlayCanvas.setPointerCapture(e.pointerId);
+        });
+
+        overlayCanvas.addEventListener('pointermove', (e) => {
+          if (!dragging) return;
+          const dx = e.clientX - lastX;
+          const dy = e.clientY - lastY;
+          if (Math.hypot(dx, dy) > 4) dragMoved = true;
+          lastX = e.clientX;
+          lastY = e.clientY;
+
+          const sens = 0.35 / Math.sqrt(Math.max(0.3, state.zoom));
+          state.targetAz -= dx * sens;
+          state.targetEl = Math.max(-88, Math.min(88, state.targetEl + dy * sens));
+          state.camAz = state.targetAz;
+          state.camEl = state.targetEl;
+        });
+
+        overlayCanvas.addEventListener('pointerup', (e) => {
+          if (!dragging) return;
+          dragging = false;
+          if (!dragMoved) {
+            const x = e.clientX, y = e.clientY;
+            for (let i = hitboxes.length - 1; i >= 0; i--) {
+              const h = hitboxes[i];
+              if (x >= h.x1 && x <= h.x2 && y >= h.y1 && y <= h.y2) {
+                selectItem(h.item);
+                if (!h.item.isSpace) flyToItem(h.item);
+                return;
+              }
+            }
+          }
+        });
+
+        // Mouse wheel logarithmic zoom
+        overlayCanvas.addEventListener('wheel', (e) => {
+          e.preventDefault();
+          const factor = Math.exp(-e.deltaY * 0.0014);
+          state.targetZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, state.targetZoom * factor));
+        }, { passive: false });
+
+        // Top Bar Controls
+        document.getElementById('btn-reset').addEventListener('click', resetAll);
+        document.getElementById('step-day-back').addEventListener('click', () => { state.simMs -= DAY_MS; });
+        document.getElementById('step-day-fwd').addEventListener('click', () => { state.simMs += DAY_MS; });
+
+        document.getElementById('moon-phase-pill').addEventListener('click', () => {
+          const orb = getEarthOrbitState(state.simMs);
+          selectItem(buildMoonInfoItem(getMoonState(state.simMs, orb.theta)));
+        });
+
+        document.querySelectorAll('[data-jump]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const city = ALL_ITEMS.find((c) => c.id === btn.dataset.jump);
+            if (!city) return;
+            selectItem(city);
+            flyToItem(city, Math.max(state.targetZoom, 1.3));
+          });
+        });
+
+        // Right Toolbar Camera Presets
+        document.getElementById('cam-orbit').addEventListener('click', () => {
+          state.targetZoom = 0.12;
+          state.targetEl = 28;
+        });
+        document.getElementById('cam-edge').addEventListener('click', () => {
+          const orb = getEarthOrbitState(state.simMs);
+          state.targetAz = orb.sunAzDeg - 90;
+          state.targetEl = 0;
+          if (state.targetZoom < 0.5) state.targetZoom = 1.0;
+        });
+        document.getElementById('cam-day').addEventListener('click', () => {
+          const orb = getEarthOrbitState(state.simMs);
+          state.targetAz = orb.sunAzDeg;
+          state.targetEl = 0;
+          if (state.targetZoom < 0.5) state.targetZoom = 1.0;
+        });
+        document.getElementById('cam-night').addEventListener('click', () => {
+          const orb = getEarthOrbitState(state.simMs);
+          state.targetAz = orb.sunAzDeg + 180;
+          state.targetEl = 0;
+          if (state.targetZoom < 0.5) state.targetZoom = 1.0;
+        });
+        document.getElementById('cam-north').addEventListener('click', () => {
+          state.targetEl = 86;
+          if (state.targetZoom < 0.5) state.targetZoom = 1.0;
+        });
+
+        // Layer Toggles
+        const bindTog = (id, key) => {
+          document.getElementById(id).addEventListener('click', (e) => {
+            state[key] = !state[key];
+            e.currentTarget.classList.toggle('active', state[key]);
+          });
+        };
+        bindTog('tog-zones', 'showZones');
+        bindTog('tog-rays', 'showRays');
+        bindTog('tog-noon', 'showNoon');
+        bindTog('tog-orbit', 'showOrbit');
+        bindTog('tog-clouds', 'showClouds');
+
+        // Mini Orbit Widget click
+        document.getElementById('mini-orbit-widget').addEventListener('click', () => {
+          if (state.orbitBlend > 0.5) {
+            state.targetZoom = 1.0;
+            state.targetEl = 0;
+          } else {
+            state.targetZoom = 0.12;
+            state.targetEl = 28;
+          }
+        });
+
+        // Compare & Info Card Controls
+        document.getElementById('btn-compare-mode').addEventListener('click', () => {
+          if (!state.selectedItem || state.selectedItem.isSpace) {
+            showToast('👆 Tap any city first, then tap a second city to compare!');
+          } else {
+            state.waitingCompare = true;
+            showToast(`⚖️ Now tap a 2nd city to compare with ${state.selectedItem.name}!`);
+          }
+        });
+        document.getElementById('card-close').addEventListener('click', () => {
+          state.selectedItem = null;
+          state.compareItem = null;
+          state.waitingCompare = false;
+          document.getElementById('info-card').classList.add('hidden');
+        });
+        document.getElementById('card-zoom-btn').addEventListener('click', () => {
+          if (state.selectedItem && !state.selectedItem.isSpace) {
+            flyToItem(state.selectedItem, 5.2);
+          }
+        });
+        document.getElementById('card-compare-btn').addEventListener('click', () => {
+          state.waitingCompare = true;
+          showToast(`⚖️ Tap a 2nd city to compare with ${state.selectedItem.name}!`);
+        });
+
+        // Space Facts Modal
+        const renderFact = () => {
+          document.getElementById('fact-text').textContent = SPACE_FACTS[state.factIndex];
+          document.getElementById('fact-counter').textContent = `${state.factIndex + 1} / ${SPACE_FACTS.length}`;
+        };
+        document.getElementById('btn-facts').addEventListener('click', () => {
+          renderFact();
+          document.getElementById('facts-modal').classList.remove('hidden');
+        });
+        document.getElementById('facts-close').addEventListener('click', () => {
+          document.getElementById('facts-modal').classList.add('hidden');
+        });
+        document.getElementById('fact-next').addEventListener('click', () => {
+          state.factIndex = (state.factIndex + 1) % SPACE_FACTS.length;
+          renderFact();
+        });
+
+        // Playback Controls
+        ['pause', 'day', 'fast', 'month', 'year'].forEach((m) => {
+          document.getElementById(`play-${m}`).addEventListener('click', () => setPlayMode(m));
+        });
+        document.getElementById('play-now').addEventListener('click', () => {
+          state.simMs = Date.now();
+          setPlayMode('pause');
+        });
+
+        // Time Slider
+        document.getElementById('time-slider').addEventListener('input', (e) => {
+          setPlayMode('pause');
+          const mins = parseInt(e.target.value, 10);
+          const d = new Date(state.simMs);
+          d.setUTCHours(Math.floor(mins / 60), mins % 60, 0, 0);
+          state.simMs = d.getTime();
+        });
+
+        // Season Presets
+        document.querySelectorAll('[data-season]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const s = btn.dataset.season;
+            state.season = s;
+            document.querySelectorAll('[data-season]').forEach((b) => b.classList.toggle('active', b === btn));
+            const d = new Date(state.simMs);
+            const h = d.getUTCHours(), m = d.getUTCMinutes();
+            if (s === 'today') state.simMs = Date.now();
+            else if (s === 'mar') state.simMs = Date.UTC(2026, 2, 20, h, m);
+            else if (s === 'jun') state.simMs = Date.UTC(2026, 5, 21, h, m);
+            else if (s === 'sep') state.simMs = Date.UTC(2026, 8, 22, h, m);
+            else if (s === 'dec') state.simMs = Date.UTC(2026, 11, 21, h, m);
+          });
+        });
+
+        // Zoom Controls
+        document.getElementById('zoom-in').addEventListener('click', () => {
+          state.targetZoom = Math.min(MAX_ZOOM, state.targetZoom * 1.45);
+        });
+        document.getElementById('zoom-out').addEventListener('click', () => {
+          state.targetZoom = Math.max(MIN_ZOOM, state.targetZoom / 1.45);
+        });
+        document.querySelectorAll('[data-zoom]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.targetZoom = parseFloat(btn.dataset.zoom);
+            if (state.targetZoom < 0.2) state.targetEl = 28;
+          });
+        });
+        document.getElementById('zoom-slider').addEventListener('input', (e) => {
+          const norm = parseInt(e.target.value, 10) / 1000;
+          state.targetZoom = Math.exp(LOG_MIN + norm * (LOG_MAX - LOG_MIN));
+        });
+      }
+
+      /* ======================================================================
+         13. 🕵️ TIME ZONE DETECTIVE GAME ENGINE (10 CASES + ENDLESS MYSTERY)
+         ====================================================================== */
+      const DET_STORAGE_KEY = 'tz_detective_progress_v2';
+
+      const DETECTIVE_BADGES = [
+        { id: 'sun_chaser', emoji: '☀️', name: 'Sun Chaser', desc: 'Solve Cases 1 & 3 (Manchester & Harrisburg)', check: (p) => p.solved[1] && p.solved[3] },
+        { id: 'family_conn', emoji: '📞', name: 'Family Connector', desc: 'Solve Case 2 (Manchester & Pune Call)', check: (p) => !!p.solved[2] },
+        { id: 'clock_master', emoji: '⏰', name: 'Clock Master', desc: 'Solve Cases 4 & 5 (Siliguri & East/West)', check: (p) => p.solved[4] && p.solved[5] },
+        { id: 'season_exp', emoji: '🧭', name: 'Season Explorer', desc: 'Solve Cases 6 & 7 (Solstices)', check: (p) => p.solved[6] && p.solved[7] },
+        { id: 'moon_det', emoji: '🌕', name: 'Moon Detective', desc: 'Solve Case 8 (Hunt for the Full Moon)', check: (p) => !!p.solved[8] },
+        { id: 'orbit_pilot', emoji: '🚀', name: 'Solar Orbit Pilot', desc: 'Solve Case 9 (Earth’s Giant Journey)', check: (p) => !!p.solved[9] },
+        { id: 'master_det', emoji: '🏆', name: 'Master Detective', desc: 'Solve all 10 cases or collect 24+ stars!', check: (p, stars) => stars >= 24 || [1,2,3,4,5,6,7,8,9,10].every((n) => !!p.solved[n]) }
+      ];
+
+      function getCityById(id) {
+        return ALL_ITEMS.find((c) => c.id === id);
+      }
+
+      function getLocalHourFloat(item, simMs) {
+        const { h, m } = getLocalTimeParts(item, simMs);
+        return h + m / 60;
+      }
+
+      const STORY_CASES = [
+        {
+          id: 1, title: 'Case 1: Wake Up, Manchester!',
+          mission: 'Find Manchester and move time until it is bright Morning sunlight there (6:00 AM – 10:59 AM), then tap Manchester!',
+          needsCheckBtn: false,
+          steps: () => {
+            const man = getCityById('manchester');
+            const { h } = getLocalTimeParts(man, state.simMs);
+            return [
+              { text: 'Set Manchester to Morning (6:00–10:59 AM)', done: h >= 6 && h < 11 },
+              { text: 'Tap ⭐ 🇬🇧 Manchester', done: state.selectedItem && state.selectedItem.id === 'manchester' }
+            ];
+          },
+          hints: [
+            'Tap ⭐ 🇬🇧 Manchester in the top bar to see its clock!',
+            'Drag the bottom "Move Time" slider until Manchester shows 6:00 AM–10:59 AM, then tap ⭐ 🇬🇧 Manchester again.',
+            'Follow the golden glow on the Time Slider and Manchester!'
+          ],
+          guideEl: '#time-slider',
+          guideCity: 'manchester',
+          checkTap: (item) => {
+            const man = getCityById('manchester');
+            const t = getLocalTimeParts(man, state.simMs);
+            if (t.h < 6 || t.h >= 11) return { ok: false, msg: `It's ${format12Hour(t.h, t.m)} in Manchester! Drag the Time Slider until it's 6:00–10:59 AM.` };
+            if (item.id === 'manchester') return { ok: true };
+            return { ok: false, msg: `Manchester is in morning sunlight (${format12Hour(t.h, t.m)})! Now tap ⭐ 🇬🇧 Manchester!` };
+          },
+          why: 'As Earth spins West-to-East, Manchester rotates into the Sun’s rays every morning!'
+        },
+        {
+          id: 2, title: 'Case 2: Family Call: Manchester & Pune',
+          mission: 'Use Compare 2 on Manchester and Pune, and find a time when BOTH cities are awake in daylight (8:00 AM – 7:59 PM), then tap "✅ Check Clue!".',
+          needsCheckBtn: true,
+          steps: () => {
+            const ids = [state.selectedItem && state.selectedItem.id, state.compareItem && state.compareItem.id];
+            const pairOk = ids.includes('manchester') && ids.includes('pune');
+            const hm = getLocalTimeParts(getCityById('manchester'), state.simMs).h;
+            const hp = getLocalTimeParts(getCityById('pune'), state.simMs).h;
+            return [
+              { text: 'Compare ⭐ Manchester & ⭐ Pune', done: pairOk },
+              { text: 'Both awake in daylight (8 AM – 7:59 PM)', done: hm >= 8 && hm < 20 && hp >= 8 && hp < 20 }
+            ];
+          },
+          hints: [
+            'Tap ⭐ 🇬🇧 Manchester, click "⚖️ Compare 2" on its card, then tap ⭐ 🇮🇳 Pune!',
+            'Drag the Time Slider until both Manchester and Pune are between 8:00 AM and 7:59 PM, then tap ✅ Check Clue!',
+            'Follow the golden glow to the Time Slider!'
+          ],
+          guideEl: '#time-slider',
+          guideCity: 'pune',
+          checkBtn: () => {
+            const ids = [state.selectedItem && state.selectedItem.id, state.compareItem && state.compareItem.id];
+            if (!ids.includes('manchester') || !ids.includes('pune')) {
+              return { ok: false, msg: 'First tap ⭐ Manchester, click ⚖️ Compare 2, and tap ⭐ Pune!' };
+            }
+            const tm = getLocalTimeParts(getCityById('manchester'), state.simMs);
+            const tp = getLocalTimeParts(getCityById('pune'), state.simMs);
+            if (tm.h >= 8 && tm.h < 20 && tp.h >= 8 && tp.h < 20) return { ok: true };
+            return { ok: false, msg: `Manchester is ${format12Hour(tm.h, tm.m)} and Pune is ${format12Hour(tp.h, tp.m)}. Slide time so both are between 8 AM and 8 PM!` };
+          },
+          why: 'Pune is 4.5 to 5.5 hours ahead of Manchester, so morning in the UK is afternoon in India—perfect for a family call!'
+        },
+        {
+          id: 3, title: 'Case 3: Sunrise Over Harrisburg',
+          mission: 'Move time until Harrisburg is right on the golden Sunrise edge (5:00 AM – 8:00 AM), then tap "✅ Check Clue!".',
+          needsCheckBtn: true,
+          steps: () => {
+            const hf = getLocalHourFloat(getCityById('harrisburg'), state.simMs);
+            return [{ text: 'Set Harrisburg to Sunrise (5:00–8:00 AM)', done: hf >= 5.0 && hf <= 8.0 }];
+          },
+          hints: [
+            'Tap ⭐ 🇺🇸 Harrisburg in the top bar so you can watch its clock live!',
+            'Drag the bottom Time Slider until Harrisburg is between 5:00 AM and 8:00 AM, then tap ✅ Check Clue!',
+            'Follow the golden glow on the Time Slider!'
+          ],
+          guideEl: '#time-slider',
+          guideCity: 'harrisburg',
+          checkBtn: () => {
+            const t = getLocalTimeParts(getCityById('harrisburg'), state.simMs);
+            const hf = t.h + t.m / 60;
+            if (hf >= 5.0 && hf <= 8.0) return { ok: true };
+            return { ok: false, msg: `Harrisburg is at ${format12Hour(t.h, t.m)} right now. Slide time until it's 5:00–8:00 AM!` };
+          },
+          why: 'Sunrise happens right on the glowing orange twilight edge where Earth rotates into the sunlight!'
+        },
+        {
+          id: 4, title: 'Case 4: Evening Snack in Siliguri',
+          mission: 'Find Siliguri and move time until evening snack time (5:00 PM – 7:59 PM), then tap Siliguri!',
+          needsCheckBtn: false,
+          steps: () => {
+            const { h } = getLocalTimeParts(getCityById('siliguri'), state.simMs);
+            return [
+              { text: 'Set Siliguri to 5:00 PM – 7:59 PM', done: h >= 17 && h < 20 },
+              { text: 'Tap ⭐ 🇮🇳 Siliguri', done: false }
+            ];
+          },
+          hints: [
+            'Tap ⭐ 🇮🇳 Siliguri at the top to watch its clock!',
+            'Slide the Time Slider until Siliguri is between 5:00 PM and 7:59 PM, then tap ⭐ 🇮🇳 Siliguri again.',
+            'Follow the golden glow on the Time Slider and Siliguri!'
+          ],
+          guideEl: '#time-slider',
+          guideCity: 'siliguri',
+          checkTap: (item) => {
+            const t = getLocalTimeParts(getCityById('siliguri'), state.simMs);
+            if (t.h < 17 || t.h >= 20) return { ok: false, msg: `Siliguri is at ${format12Hour(t.h, t.m)}! Slide time until it's 5:00–7:59 PM.` };
+            if (item.id === 'siliguri') return { ok: true };
+            return { ok: false, msg: `Siliguri is ready for evening snacks! Now tap ⭐ 🇮🇳 Siliguri!` };
+          },
+          why: 'India uses UTC+5:30—a special half-hour time zone that keeps the whole country on one shared clock!'
+        },
+        {
+          id: 5, title: 'Case 5: Time Travel East vs West',
+          mission: 'Compare 🇯🇵 Tokyo and 🇺🇸 New York using "⚖️ Compare 2" to see who starts the day first, then tap "✅ Check Clue!".',
+          needsCheckBtn: true,
+          steps: () => {
+            const ids = [state.selectedItem && state.selectedItem.id, state.compareItem && state.compareItem.id];
+            return [{ text: 'Compare 🇯🇵 Tokyo & 🇺🇸 New York', done: ids.includes('tokyo') && ids.includes('newyork') }];
+          },
+          hints: [
+            'Spin the globe to Asia and tap 🇯🇵 Tokyo, then click "⚖️ Compare 2" on its card!',
+            'Now spin to North America and tap 🇺🇸 New York, then tap ✅ Check Clue!',
+            'Follow the golden glow to Tokyo!'
+          ],
+          guideCity: 'tokyo',
+          checkBtn: () => {
+            const ids = [state.selectedItem && state.selectedItem.id, state.compareItem && state.compareItem.id];
+            if (ids.includes('tokyo') && ids.includes('newyork')) return { ok: true };
+            return { ok: false, msg: 'Tap 🇯🇵 Tokyo, click ⚖️ Compare 2 on its card, then tap 🇺🇸 New York!' };
+          },
+          why: 'Tokyo is far to the East of New York, so Japan sees sunrise 13–14 hours earlier!'
+        },
+        {
+          id: 6, title: 'Case 6: Land of the Midnight Sun',
+          mission: 'Switch to June 21 Solstice (☀️ Jun 21), then tap 🇳🇴 Tromsø in northern Norway to see the Arctic Midnight Sun!',
+          needsCheckBtn: false,
+          steps: () => {
+            const m = new Date(state.simMs).getUTCMonth();
+            return [
+              { text: 'Switch to June (☀️ Jun 21)', done: m === 5 },
+              { text: 'Tap 🇳🇴 Tromsø in northern Norway', done: false }
+            ];
+          },
+          hints: [
+            'Tap ☀️ Jun 21 in the bottom Season bar first.',
+            'Look near the North Pole in northern Europe for 🇳🇴 Tromsø and tap it!',
+            'Follow the golden glow to ☀️ Jun 21 and Tromsø!'
+          ],
+          guideEl: '[data-season="jun"]',
+          guideCity: 'tromso',
+          checkTap: (item) => {
+            if (new Date(state.simMs).getUTCMonth() !== 5) return { ok: false, msg: 'First tap ☀️ Jun 21 at the bottom!' };
+            if (item.id === 'tromso') return { ok: true };
+            return { ok: false, msg: `You tapped ${item.name}! Look near the Arctic Circle for 🇳🇴 Tromsø.` };
+          },
+          why: 'In June, Earth’s 23.4° tilt leans the North Pole toward the Sun so Tromsø stays in daylight 24 hours a day!'
+        },
+        {
+          id: 7, title: 'Case 7: Summer Christmas Down Under',
+          mission: 'Switch to December 21 Solstice (❄️ Dec 21), then tap 🇦🇺 Sydney to see Southern Hemisphere Summer!',
+          needsCheckBtn: false,
+          steps: () => {
+            const m = new Date(state.simMs).getUTCMonth();
+            return [
+              { text: 'Switch to December (❄️ Dec 21)', done: m === 11 },
+              { text: 'Tap 🇦🇺 Sydney in Australia', done: false }
+            ];
+          },
+          hints: [
+            'Tap ❄️ Dec 21 in the bottom Season bar.',
+            'Spin south of the Equator to Australia and tap 🇦🇺 Sydney!',
+            'Follow the golden glow to ❄️ Dec 21 and Sydney!'
+          ],
+          guideEl: '[data-season="dec"]',
+          guideCity: 'sydney',
+          checkTap: (item) => {
+            if (new Date(state.simMs).getUTCMonth() !== 11) return { ok: false, msg: 'First tap ❄️ Dec 21 at the bottom!' };
+            if (item.id === 'sydney') return { ok: true };
+            return { ok: false, msg: `Look south of the Equator in Australia for 🇦🇺 Sydney!` };
+          },
+          why: 'In December, the South Pole tilts TOWARD the Sun—giving Australia warm summer beach weather!'
+        },
+        {
+          id: 8, title: 'Case 8: Hunt for the Full Moon',
+          mission: 'Use +1d or 🌙 Month playback until the Moon is Full (95% lit or more), then tap "✅ Check Clue!".',
+          needsCheckBtn: true,
+          steps: () => {
+            const moon = getMoonState(state.simMs, getEarthOrbitState(state.simMs).theta);
+            return [{ text: `Reach Full Moon ≥95% (Now: ${moon.illum}%)`, done: moon.illum >= 95 }];
+          },
+          hints: [
+            'Watch the Moon Phase Pill at the top bar!',
+            'Press 🌙 Month at the bottom (or tap +1d) and pause when it reaches 95%–100%!',
+            'Follow the golden glow to 🌙 Month!'
+          ],
+          guideEl: '#play-month',
+          checkBtn: () => {
+            const moon = getMoonState(state.simMs, getEarthOrbitState(state.simMs).theta);
+            if (moon.illum >= 95) { setPlayMode('pause'); return { ok: true }; }
+            return { ok: false, msg: `The Moon is ${moon.phaseName} (${moon.illum}% lit). Keep stepping until it's 95%+ Full!` };
+          },
+          why: 'A Full Moon happens when Earth sits between the Sun and the Moon, lighting up the whole side facing us!'
+        },
+        {
+          id: 9, title: 'Case 9: Earth’s Giant Journey',
+          mission: 'Enter Solar Orbit View (☀️ Orbit) and press ☀️ Year playback to watch Earth revolve around the Sun, then tap "✅ Check Clue!".',
+          needsCheckBtn: true,
+          steps: () => [
+            { text: 'Enter Solar Orbit View (☀️ Orbit)', done: state.orbitBlend > 0.5 },
+            { text: 'Press ☀️ Year playback', done: state.playMode === 'year' }
+          ],
+          hints: [
+            'Tap ☀️ Orbit on the right toolbar or bottom Scale Bar!',
+            'Now press ☀️ Year in the bottom playback bar, then tap ✅ Check Clue!',
+            'Follow the golden glow to ☀️ Orbit!'
+          ],
+          guideEl: '#cam-orbit',
+          checkBtn: () => {
+            if (state.orbitBlend <= 0.5) return { ok: false, msg: 'First tap ☀️ Orbit to zoom out and see the Sun and Earth’s orbit!' };
+            if (state.playMode !== 'year') return { ok: false, msg: 'Now press ☀️ Year in the bottom bar to watch Earth zoom around the Sun!' };
+            return { ok: true };
+          },
+          why: 'Earth zooms counter-clockwise around the Sun once every 365.24 days while keeping its 23.4° tilt aimed at Polaris!'
+        },
+        {
+          id: 10, title: 'Case 10: Close-Up Wildlife Scout',
+          mission: 'Zoom into Close-Up (🗺️ Continents or closer) and tap any Wildlife pin (🐻‍❄️ 🐧 🐼 🦘 🦁 🐋 🌌)!',
+          needsCheckBtn: false,
+          steps: () => [
+            { text: 'Zoom in to 2.2× or closer', done: state.zoom >= 2.2 },
+            { text: 'Tap any Wildlife pin', done: false }
+          ],
+          hints: [
+            'Tap 🗺️ Continents or 🏙️ Close-Up in the bottom Scale Bar!',
+            'Look for an animal icon (🐼 Giant Pandas, 🦘 Kangaroos, 🦁 Lions, 🐻‍❄️ Polar Bears) and tap it!',
+            'Follow the golden glow to 🗺️ Continents!'
+          ],
+          guideEl: '[data-zoom="2.4"]',
+          guideCity: 'panda',
+          checkTap: (item) => {
+            if (state.zoom < 2.2) return { ok: false, msg: 'Zoom in closer first—tap 🗺️ Continents in the bottom bar!' };
+            if (item.isWildlife) return { ok: true };
+            return { ok: false, msg: `${item.name} isn't a wildlife pin! Look for 🐻‍❄️ 🐧 🐼 🦘 🦁 🐋 or 🌌.` };
+          },
+          why: 'Zooming in reveals amazing wildlife across Earth’s biomes, all living under their own local Sun and clocks!'
+        }
+      ];
+
+      function createMysteryCase() {
+        const pool = [...FEATURED_CITIES, ...WORLD_CITIES.slice(0, 6)];
+        const city = pool[Math.floor(Math.random() * pool.length)];
+        return {
+          id: 'mystery', title: `🎲 Mystery: Lunchtime in ${city.name}!`,
+          mission: `Move time until it is Lunchtime (12:00 PM – 1:59 PM) in ${city.flag} ${city.name}, then tap ${city.name}!`,
+          needsCheckBtn: false,
+          steps: () => {
+            const { h } = getLocalTimeParts(city, state.simMs);
+            return [
+              { text: `Set ${city.name} to 12:00–1:59 PM`, done: h >= 12 && h < 14 },
+              { text: `Tap ${city.flag} ${city.name}`, done: false }
+            ];
+          },
+          hints: [
+            `Find ${city.name} on the globe!`,
+            `Slide the bottom Time Slider until ${city.name} shows 12:00 PM–1:59 PM, then tap ${city.name}.`,
+            `Follow the golden glow to the Time Slider and ${city.name}!`
+          ],
+          guideEl: '#time-slider',
+          guideCity: city.id,
+          checkTap: (item) => {
+            const t = getLocalTimeParts(city, state.simMs);
+            if (t.h < 12 || t.h >= 14) return { ok: false, msg: `${city.name} is at ${format12Hour(t.h, t.m)}! Slide time to 12:00–1:59 PM.` };
+            if (item.id === city.id) return { ok: true };
+            return { ok: false, msg: `${city.name} is ready for lunch! Now tap ${city.flag} ${city.name}!` };
+          },
+          why: 'Every city has its own lunchtime when the Sun climbs high overhead in its local sky!'
+        };
+      }
+
+      const detective = {
+        active: false,
+        caseIndex: 0,
+        mysteryCase: null,
+        hintLevel: 0,
+        solvedCurrent: false,
+        soundOn: true,
+        guideCityId: null,
+        progress: { solved: {}, mysteryCount: 0 }
+      };
+
+      let audioCtx = null;
+      function playChime(type) {
+        if (!detective.soundOn) return;
+        try {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (!AC) return;
+          if (!audioCtx) audioCtx = new AC();
+          if (audioCtx.state === 'suspended') audioCtx.resume();
+
+          const now = audioCtx.currentTime;
+          const notes = type === 'win' ? [523.25, 659.25, 783.99, 1046.5]
+            : type === 'hint' ? [440, 554.37]
+            : [330, 293.66];
+
+          notes.forEach((freq, i) => {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = type === 'win' ? 'triangle' : 'sine';
+            osc.frequency.setValueAtTime(freq, now + i * 0.09);
+            gain.gain.setValueAtTime(0.001, now + i * 0.09);
+            gain.gain.exponentialRampToValueAtTime(0.14, now + i * 0.09 + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.09 + 0.24);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start(now + i * 0.09);
+            osc.stop(now + i * 0.09 + 0.25);
+          });
+        } catch (e) { /* safe audio fallback */ }
+      }
+
+      const confetti = [];
+      function spawnConfetti() {
+        const colors = ['#fde047', '#38bdf8', '#34d399', '#f472b6', '#fb923c', '#ffffff'];
+        for (let i = 0; i < 65; i++) {
+          confetti.push({
+            x: cssW * (0.25 + Math.random() * 0.5),
+            y: cssH * 0.3,
+            vx: (Math.random() - 0.5) * 7,
+            vy: -3 - Math.random() * 5.5,
+            size: 4 + Math.random() * 5,
+            rot: Math.random() * Math.PI * 2,
+            vr: (Math.random() - 0.5) * 0.25,
+            col: colors[i % colors.length],
+            life: 1.0
+          });
+        }
+      }
+
+      function drawConfetti() {
+        if (!confetti.length) return;
+        overlayCtx.save();
+        for (let i = confetti.length - 1; i >= 0; i--) {
+          const p = confetti[i];
+          p.x += p.vx; p.y += p.vy; p.vy += 0.16; p.rot += p.vr; p.life -= 0.012;
+          if (p.life <= 0 || p.y > cssH + 20) { confetti.splice(i, 1); continue; }
+          overlayCtx.globalAlpha = Math.min(1, p.life * 1.4);
+          overlayCtx.translate(p.x, p.y);
+          overlayCtx.rotate(p.rot);
+          overlayCtx.fillStyle = p.col;
+          overlayCtx.fillRect(-p.size * 0.5, -p.size * 0.35, p.size, p.size * 0.7);
+          overlayCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+        overlayCtx.restore();
+      }
+
+      function loadDetectiveProgress() {
+        try {
+          const raw = safeGetStorage(DET_STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && parsed.solved) detective.progress = parsed;
+          }
+        } catch (e) { /* ignore */ }
+      }
+
+      function saveDetectiveProgress() {
+        try {
+          safeSetStorage(DET_STORAGE_KEY, JSON.stringify(detective.progress));
+        } catch (e) { /* ignore */ }
+      }
+
+      function getTotalStars() {
+        return Object.values(detective.progress.solved).reduce((sum, s) => sum + (Number(s) || 0), 0);
+      }
+
+      function getDetectiveRank(stars) {
+        if (stars >= 24) return '🏆 Master Time Zone Detective';
+        if (stars >= 16) return '🛰️ Orbit Navigator';
+        if (stars >= 10) return '⏰ Clock Sleuth';
+        if (stars >= 4) return '⭐ Star Explorer';
+        return '🔎 Junior Spotter';
+      }
+
+      function clearGuideHighlights() {
+        detective.guideCityId = null;
+        document.querySelectorAll('.pulse-guide').forEach((el) => el.classList.remove('pulse-guide'));
+      }
+
+      function getActiveCase() {
+        return detective.mysteryCase || STORY_CASES[detective.caseIndex];
+      }
+
+      function updateDetectiveTopBadge() {
+        const stars = getTotalStars();
+        document.getElementById('btn-detective').textContent = `🕵️ Detective ⭐ ${stars}/30`;
+        document.getElementById('det-stars-text').textContent = `⭐ ${stars} / 30`;
+        document.getElementById('det-rank-text').textContent = getDetectiveRank(stars);
+      }
+
+      function updateDetectiveChecklistLive() {
+        const c = getActiveCase();
+        const steps = c.steps();
+        const wrap = document.getElementById('det-checklist');
+        if (wrap.children.length !== steps.length) {
+          wrap.innerHTML = steps.map((s) =>
+            `<div class="det-step ${s.done || detective.solvedCurrent ? 'done' : ''}">
+              <span>${s.done || detective.solvedCurrent ? '✅' : '⬜'}</span>
+              <span>${s.text}</span>
+            </div>`
+          ).join('');
+        } else {
+          steps.forEach((s, idx) => {
+            const el = wrap.children[idx];
+            const isDone = s.done || detective.solvedCurrent;
+            el.classList.toggle('done', isDone);
+            el.children[0].textContent = isDone ? '✅' : '⬜';
+            el.children[1].textContent = s.text;
+          });
+        }
+      }
+
+      function renderDetectiveCase() {
+        clearGuideHighlights();
+        detective.hintLevel = 0;
+        detective.solvedCurrent = false;
+
+        const c = getActiveCase();
+        const prevStars = c.id !== 'mystery' ? (detective.progress.solved[c.id] || 0) : 0;
+        const starTag = prevStars ? ` (${'⭐'.repeat(prevStars)})` : '';
+
+        document.getElementById('det-case-counter').textContent =
+          c.id === 'mystery' ? '🎲 Endless Mystery' : `Case ${detective.caseIndex + 1} / ${STORY_CASES.length}`;
+        document.getElementById('det-case-title').textContent = c.title + starTag;
+        document.getElementById('det-mission-text').textContent = c.mission;
+
+        const fb = document.getElementById('det-feedback');
+        fb.classList.add('hidden');
+        fb.className = 'det-feedback hidden';
+
+        document.getElementById('det-check-btn').classList.toggle('hidden', !c.needsCheckBtn);
+        document.getElementById('det-hint-btn').classList.remove('hidden');
+        document.getElementById('det-hint-btn').textContent = '💡 Hint (1/3)';
+        document.getElementById('det-next-solved-btn').classList.add('hidden');
+
+        updateDetectiveTopBadge();
+        updateDetectiveChecklistLive();
+      }
+
+      function showDetectiveFeedback(type, html) {
+        const fb = document.getElementById('det-feedback');
+        fb.className = `det-feedback ${type}`;
+        fb.innerHTML = html;
+        fb.classList.remove('hidden');
+      }
+
+      function solveActiveCase() {
+        if (detective.solvedCurrent) return;
+        detective.solvedCurrent = true;
+        clearGuideHighlights();
+
+        const c = getActiveCase();
+        const earned = detective.hintLevel === 0 ? 3 : detective.hintLevel === 1 ? 2 : 1;
+
+        if (c.id !== 'mystery') {
+          detective.progress.solved[c.id] = Math.max(detective.progress.solved[c.id] || 0, earned);
+        } else {
+          detective.progress.mysteryCount = (detective.progress.mysteryCount || 0) + 1;
+        }
+        saveDetectiveProgress();
+        updateDetectiveTopBadge();
+        updateDetectiveChecklistLive();
+
+        playChime('win');
+        spawnConfetti();
+
+        showDetectiveFeedback('solved', `<strong>🎉 Case Solved! ${'⭐'.repeat(earned)}</strong><br/>${c.why}`);
+
+        document.getElementById('det-check-btn').classList.add('hidden');
+        document.getElementById('det-hint-btn').classList.add('hidden');
+        const nextBtn = document.getElementById('det-next-solved-btn');
+        nextBtn.textContent = (c.id === 10 || c.id === 'mystery') ? '🎲 New Mystery Case' : '➡️ Next Case';
+        nextBtn.classList.remove('hidden');
+      }
+
+      function onDetectiveItemTap(item) {
+        if (detective.solvedCurrent) return;
+        const c = getActiveCase();
+        if (!c.checkTap) return;
+        const res = c.checkTap(item);
+        if (res.ok) solveActiveCase();
+        else if (res.msg) {
+          playChime('nudge');
+          showDetectiveFeedback('nudge', `🔎 ${res.msg}`);
+        }
+      }
+
+      function renderBadgesModal() {
+        const stars = getTotalStars();
+        const grid = document.getElementById('badges-grid');
+        let unlockedCount = 0;
+        grid.innerHTML = DETECTIVE_BADGES.map((b) => {
+          const unlocked = b.check(detective.progress, stars);
+          if (unlocked) unlockedCount++;
+          return `<div class="badge-tile ${unlocked ? 'unlocked' : ''}">
+            <div class="badge-emoji">${unlocked ? b.emoji : '🔒'}</div>
+            <div class="badge-name">${b.name}</div>
+            <div class="badge-desc">${b.desc}</div>
+          </div>`;
+        }).join('');
+        document.getElementById('badges-summary').textContent =
+          `${unlockedCount} / ${DETECTIVE_BADGES.length} Badges Unlocked • ⭐ ${stars}/30 Stars • ${getDetectiveRank(stars)}`;
+      }
+
+      function setupDetectiveMode() {
+        loadDetectiveProgress();
+        updateDetectiveTopBadge();
+
+        const toggleDetective = (open) => {
+          detective.active = open;
+          document.getElementById('detective-card').classList.toggle('hidden', !open);
+          document.getElementById('btn-detective').classList.toggle('active', open);
+          document.body.classList.toggle('detective-open', open);
+          if (open) renderDetectiveCase();
+          else clearGuideHighlights();
+        };
+
+        document.getElementById('btn-detective').addEventListener('click', () => toggleDetective(!detective.active));
+        document.getElementById('det-close-btn').addEventListener('click', () => toggleDetective(false));
+        document.getElementById('det-min-btn').addEventListener('click', (e) => {
+          const min = document.getElementById('detective-card').classList.toggle('minimized');
+          e.currentTarget.textContent = min ? '▸' : '▾';
+        });
+        document.getElementById('det-sound').addEventListener('click', (e) => {
+          detective.soundOn = !detective.soundOn;
+          e.currentTarget.textContent = detective.soundOn ? '🔊' : '🔇';
+        });
+        document.getElementById('det-prev').addEventListener('click', () => {
+          detective.mysteryCase = null;
+          detective.caseIndex = (detective.caseIndex - 1 + STORY_CASES.length) % STORY_CASES.length;
+          renderDetectiveCase();
+        });
+        document.getElementById('det-next').addEventListener('click', () => {
+          detective.mysteryCase = null;
+          detective.caseIndex = (detective.caseIndex + 1) % STORY_CASES.length;
+          renderDetectiveCase();
+        });
+        document.getElementById('det-mystery').addEventListener('click', () => {
+          detective.mysteryCase = createMysteryCase();
+          renderDetectiveCase();
+        });
+        document.getElementById('det-next-solved-btn').addEventListener('click', () => {
+          const c = getActiveCase();
+          if (c.id === 10 || c.id === 'mystery') detective.mysteryCase = createMysteryCase();
+          else {
+            detective.mysteryCase = null;
+            detective.caseIndex = Math.min(STORY_CASES.length - 1, detective.caseIndex + 1);
+          }
+          renderDetectiveCase();
+        });
+        document.getElementById('det-check-btn').addEventListener('click', () => {
+          const c = getActiveCase();
+          if (!c.checkBtn) return;
+          const res = c.checkBtn();
+          if (res.ok) solveActiveCase();
+          else {
+            playChime('nudge');
+            showDetectiveFeedback('nudge', `🔎 ${res.msg}`);
+          }
+        });
+        document.getElementById('det-hint-btn').addEventListener('click', () => {
+          const c = getActiveCase();
+          detective.hintLevel = Math.min(3, detective.hintLevel + 1);
+          playChime('hint');
+          showDetectiveFeedback('hint', `💡 <strong>Hint ${detective.hintLevel}:</strong> ${c.hints[detective.hintLevel - 1]}`);
+
+          if (detective.hintLevel === 3) {
+            clearGuideHighlights();
+            if (c.guideEl) {
+              const el = document.querySelector(c.guideEl);
+              if (el) el.classList.add('pulse-guide');
+            }
+            if (c.guideCity) {
+              detective.guideCityId = c.guideCity;
+              const cityObj = getCityById(c.guideCity);
+              if (cityObj) flyToItem(cityObj, Math.max(state.targetZoom, 1.4));
+            }
+          }
+          const nextTier = Math.min(3, detective.hintLevel + 1);
+          document.getElementById('det-hint-btn').textContent =
+            detective.hintLevel >= 3 ? '✨ Guide Active' : `💡 Hint (${nextTier}/3)`;
+        });
+
+        document.getElementById('det-badges-btn').addEventListener('click', () => {
+          renderBadgesModal();
+          document.getElementById('badges-modal').classList.remove('hidden');
+        });
+        document.getElementById('badges-close').addEventListener('click', () => document.getElementById('badges-modal').classList.add('hidden'));
+        document.getElementById('badges-ok').addEventListener('click', () => document.getElementById('badges-modal').classList.add('hidden'));
+        document.getElementById('badges-reset').addEventListener('click', () => {
+          detective.progress = { solved: {}, mysteryCount: 0 };
+          saveDetectiveProgress();
+          updateDetectiveTopBadge();
+          renderBadgesModal();
+          renderDetectiveCase();
+          showToast('🗑️ Detective progress reset!');
+        });
+      }
+
+      /* ======================================================================
+         14. MAIN ANIMATION LOOP (WRAPPED IN TRY/CATCH FOR ZERO-CRASH SAFETY)
+         ====================================================================== */
+      let lastTs = performance.now();
+
+      function animate(now) {
+        requestAnimationFrame(animate);
+        try {
+          const dt = Math.min(0.05, Math.max(0, (now - lastTs) / 1000));
+          lastTs = now;
+
+          // Single Authoritative Simulation Clock
+          if (state.playMode === 'day') state.simMs += dt * 14400 * 1000;
+          else if (state.playMode === 'fast') state.simMs += dt * 57600 * 1000;
+          else if (state.playMode === 'month') state.simMs += dt * 345600 * 1000;
+          else if (state.playMode === 'year') state.simMs += dt * (YEAR_MS / 8.0);
+
+          // Smooth Camera & Zoom Interpolation
+          const lerp = 1 - Math.exp(-dt * 8);
+          state.camAz += (state.targetAz - state.camAz) * lerp;
+          state.camEl += (state.targetEl - state.camEl) * lerp;
+          state.zoom += (state.targetZoom - state.zoom) * lerp;
+
+          const basis = computeEarthBasis(state.simMs);
+          const cam = computeCameraBasis(state.camAz, state.camEl);
+          const frame = computeDualScaleFrame(basis.orb, cam);
+
+          hitboxes = [];
+
+          // LAYER 1: Deep Space + Behind-Earth Objects
+          drawSpaceBackground(now * 0.001);
+          drawSolarOrbitRing(cam, frame, true);
+          drawSun3D(basis, cam, frame, true);
+          drawTiltedAxis(basis, cam, frame, true);
+          drawMoonAndISS(basis, cam, frame, true);
+
+          // LAYER 2: Ray-Traced 3D Earth (WebGL 1.0 or 2D Fallback)
+          if (gl && glProg) {
+            gl.clearColor(0, 0, 0, 0);
+            gl.clear(gl.COLOR_BUFFER_BIT);
+            gl.useProgram(glProg);
+
+            gl.uniform2f(glLoc.u_center, frame.earthScreen.sx * dpr, (cssH - frame.earthScreen.sy) * dpr);
+            gl.uniform1f(glLoc.u_radius, frame.earthR_px * dpr);
+            gl.uniform3f(glLoc.u_camRight, cam.right.x, cam.right.y, cam.right.z);
+            gl.uniform3f(glLoc.u_camUp, cam.up.x, cam.up.y, cam.up.z);
+            gl.uniform3f(glLoc.u_camFwd, cam.fwd.x, cam.fwd.y, cam.fwd.z);
+            gl.uniform3f(glLoc.u_U0, basis.U0.x, basis.U0.y, basis.U0.z);
+            gl.uniform3f(glLoc.u_U90E, basis.U90E.x, basis.U90E.y, basis.U90E.z);
+            gl.uniform3f(glLoc.u_Axis, basis.Axis.x, basis.Axis.y, basis.Axis.z);
+            gl.uniform3f(glLoc.u_sunDir, basis.L.x, basis.L.y, basis.L.z);
+            gl.uniform1f(glLoc.u_cloudShift, ((state.simMs / (DAY_MS * 14)) % 1 + 1) % 1);
+            gl.uniform1f(glLoc.u_showClouds, state.showClouds ? 1.0 : 0.0);
+            gl.uniform1f(glLoc.u_zoom, state.zoom);
+
+            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+          } else {
+            renderFallback2D(basis, cam, frame);
+          }
+
+          // LAYER 3: Front-of-Earth Overlays, Pins, Detective Pulse & Confetti
+          overlayCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          overlayCtx.clearRect(0, 0, cssW, cssH);
+
+          drawSolarOrbitRing(cam, frame, false);
+          drawSun3D(basis, cam, frame, false);
+          drawSunlightRays(basis, cam, frame);
+          drawTimeZones(basis, cam, frame);
+          drawVectorCoastlines(basis, cam, frame);
+          drawSubsolarMarker(basis, cam, frame);
+          drawTiltedAxis(basis, cam, frame, false);
+          drawMoonAndISS(basis, cam, frame, false);
+          drawLabelsAndPins(basis, cam, frame);
+
+          if (detective.active) updateDetectiveChecklistLive();
+          drawConfetti();
+
+          updateTimeHUD();
+          if (state.selectedItem) updateInfoCard(basis);
+        } catch (err) {
+          console.error('Render loop error:', err);
+        }
+      }
+
+      /* ======================================================================
+         15. BOOTSTRAP ON WINDOW LOAD
+         ====================================================================== */
+      window.onload = function () {
+        initGlobeRenderer();
+        resizeCanvases();
+        const orb = getEarthOrbitState(state.simMs);
+        state.camAz = orb.sunAzDeg - 90;
+        state.targetAz = state.camAz;
+        setupEvents();
+        setupDetectiveMode();
+        updateTimeHUD();
+        requestAnimationFrame(animate);
+      };
+    })();
+  </script>
+</body>
+</html>
